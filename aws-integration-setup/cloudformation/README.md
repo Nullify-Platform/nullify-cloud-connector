@@ -204,6 +204,8 @@ aws cloudformation update-stack \
 
 `UsePreviousValue=true` only works for parameters the stack's current template already has. A stack deployed from an older template version may lack `EKSOidcProviderURL`, `EnableEKSIntegration` or `NullifyKMSKeyArn`: for those, replace `UsePreviousValue=true` with `ParameterValue=...` (or drop the line to take the default), and keep `--template-body file://nullify-cloudformation-template.json` so the new template is used.
 
+If EKS collector integration is enabled, add `ParameterKey=CollectorUploadPrefix,ParameterValue=ISSUED-PREFIX/` to the update command. Copy the exact `collectorUploadPrefix` from Nullify settings, including its trailing slash. On later updates, use `ParameterKey=CollectorUploadPrefix,UsePreviousValue=true` to preserve the configured prefix. Apply the same parameter to each enabled stack when updating a StackSet.
+
 ### Connector permission preflight
 
 The read-only role can call `iam:SimulatePrincipalPolicy` only for its own role ARN. Nullify uses this read-only diagnostic to check collector permissions; it does not grant the simulated actions or permit changes to IAM. The Session Manager document grant remains restricted to `SSM-SessionManagerRunShell`.
