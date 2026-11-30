@@ -2,6 +2,7 @@
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,11 +16,12 @@ class HelmSourcePrefix(unittest.TestCase):
         if not shutil.which("helm"):
             raise RuntimeError("Helm is required for the source-prefix boundary suite")
 
-    def render(self, prefix, fixture="eks.yaml"):
+    def render(self, prefix, fixture="eks.yaml", overrides=()):
         return subprocess.run([
             "helm", "template", "fixture", str(CHART),
             "-f", str(CHART / "ci" / fixture),
             "--set-string", "collector.s3.keyPrefix=" + prefix,
+            *overrides,
         ], capture_output=True, text=True)
 
     def test_issued_source_prefix_selects_the_new_writer_for_both_platforms(self):
@@ -31,6 +33,19 @@ class HelmSourcePrefix(unittest.TestCase):
                     for variable in ("NULLIFY_S3_KEY_PREFIX", "NULLIFY_S3_SOURCE_PREFIX"):
                         self.assertRegex(result.stdout, r"name: " + variable + r'\s+value: "' + re.escape(prefix) + '"')
                     self.assertIn("k8s-collector-3.49.0", result.stdout)
+
+    def test_cutover_overrides_the_previous_release_image(self):
+        prefix = "k8s-collector-scoped/GitHub-1/"
+        with tempfile.TemporaryDirectory() as directory:
+            previous = Path(directory) / "previous-values.yaml"
+            previous.write_text("collector:\n  image:\n    tag: k8s-collector-4.0.0\n")
+            result = self.render(prefix, overrides=(
+                "-f", str(previous),
+                "--set-string", "collector.image.tag=k8s-collector-3.49.0",
+            ))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stdout, r'image: "[^"]+:k8s-collector-3\.49\.0"')
+        self.assertRegex(result.stdout, r'NULLIFY_S3_SOURCE_PREFIX\s+value: "' + re.escape(prefix) + '"')
 
     def test_old_or_unbounded_roots_fail_before_any_install(self):
         for prefix in ("", "k8s-collector", "k8s-collector/GitHub-1/", "k8s-collector/k8s-collector/", "k8s-collector-scoped/k8s-collector/", "k8s-collector-scoped/*/", "k8s-collector-scoped/../", "k8s-collector-scoped/GitHub-1/other/"):

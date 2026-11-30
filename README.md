@@ -598,6 +598,16 @@ not evidence that an image has been published or a cluster upgraded.
 - Helm: set `collector.s3.keyPrefix` to the issued prefix. Chart 0.7.0 rejects
   legacy roots and passes it as `NULLIFY_S3_SOURCE_PREFIX`. It also retains the
   existing `NULLIFY_S3_KEY_PREFIX` setting for wire compatibility.
+  When upgrading with `--reuse-values`, specify both the prefix and image tag. Helm
+  carries the previous release's image tag forward unless you set it explicitly.
+
+  ```bash
+  helm upgrade RELEASE nullify/nullify-k8s-collector --namespace NAMESPACE \
+    --version 0.7.0 --reuse-values \
+    --set-string collector.s3.keyPrefix=ISSUED-PREFIX/ \
+    --set-string collector.image.tag=k8s-collector-3.49.0
+  ```
+
 - Terraform: pass `collector_upload_prefix` to both the AWS integration role
   module and each `k8s-resources` collector module.
 - CloudFormation: set `CollectorUploadPrefix` to the exact issued value. An
@@ -608,8 +618,8 @@ Install the new exact source grant before upgrading the collector. Replace the
 legacy `k8s-collector/<source>/` value in your saved Helm values or Terraform
 variables with the issued `k8s-collector-scoped/<source>/` value. Retaining the
 legacy value, including through `--reuse-values`, fails the 0.7.0 validator.
-Keep the existing S3 bucket or access point ARN and KMS configuration. An image older
-than 3.49.0 cannot use this protocol. Manual deployments with no
+Keep the existing S3 bucket or access point ARN and KMS configuration. Use the
+combined image pinned above for this cutover. Manual deployments with no
 `NULLIFY_S3_SOURCE_PREFIX` keep their old upload keys, including custom legacy
 `NULLIFY_S3_KEY_PREFIX` values. Custom paths need their existing notification
 configuration; this change does not register new arbitrary ingest paths.
