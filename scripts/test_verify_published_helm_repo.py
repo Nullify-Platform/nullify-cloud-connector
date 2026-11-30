@@ -59,6 +59,14 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "public index does not match"):
             verify_public.verify(self.expected, self.url)
 
+    def test_unexpected_newer_version_fails(self):
+        chart = self.root / "example"
+        (chart / "Chart.yaml").write_text("apiVersion: v2\nname: example\nversion: 2.0.0\n")
+        subprocess.run(["helm", "package", str(chart), "--destination", str(self.root)], check=True, capture_output=True)
+        subprocess.run(["helm", "repo", "index", str(self.root)], check=True, capture_output=True)
+        with self.assertRaisesRegex(ValueError, r"unexpected: 2\.0\.0"):
+            verify_public.verify(self.expected, self.url)
+
     def test_package_tampering_fails(self):
         self.package.write_bytes(b"tampered")
         with self.assertRaisesRegex(ValueError, "digest mismatch"):

@@ -52,11 +52,18 @@ def verify(expected, repository_url, expected_metadata=None):
             raise ValueError(f"Helm rejected the public repository: {result.stderr.strip()}")
         public = yaml_data((cache / "nullify-verification-index.yaml").read_bytes())
         for name in expected["entries"]:
+            expected_versions = chart_versions(expected, name)
             actual_versions = chart_versions(public, name)
-            for entry in chart_versions(expected, name).values():
-                version = entry["version"]
-                actual = actual_versions.get(version)
-                if actual is None or actual.get("digest") != entry["digest"]:
+            if actual_versions.keys() != expected_versions.keys():
+                missing = ", ".join(sorted(expected_versions.keys() - actual_versions.keys()))
+                unexpected = ", ".join(sorted(actual_versions.keys() - expected_versions.keys()))
+                raise ValueError(
+                    f"public index does not match versions for {name} "
+                    f"(missing: {missing or 'none'}; unexpected: {unexpected or 'none'})"
+                )
+            for version, entry in expected_versions.items():
+                actual = actual_versions[version]
+                if actual.get("digest") != entry["digest"]:
                     raise ValueError(f"public index does not match {name} {version}")
                 package_url = urllib.parse.urljoin(base, actual["urls"][0])
                 expected_urls = {urllib.parse.urljoin(base, url) for url in entry["urls"]}
