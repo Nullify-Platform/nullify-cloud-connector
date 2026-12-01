@@ -578,6 +578,10 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## Collector 4 source prefix cutover
 
+Collector 4.0.0 is not published yet. Until it is, chart 0.6.2 and later
+deploy collector 3.49.0. Chart 0.6.0 defaults to the unpublished image: do
+not install it. The steps below apply once 4.0.0 is published.
+
 Collector image `k8s-collector-4.0.0` uploads under the source-qualified prefix
 returned by Nullify settings as `collectorUploadPrefix`. Upgrade the image and
 set the prefix together, one cluster at a time.

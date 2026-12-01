@@ -10,8 +10,7 @@ This Helm chart deploys a Kubernetes collector for the Nullify platform to gathe
 - **GKE:** the cluster registered with Nullify (see [GKE](#gke-with-a-projected-kubernetes-token))
 - Egress from the collector pod over HTTPS to `public.ecr.aws`, and to STS and S3 in the Nullify bucket's region
 
-> **Image tag:** the default `collector.image.tag` is `k8s-collector-4.0.0`,
-> the same pin as the Terraform `k8s-resources` module.
+> **Image tag:** the default `collector.image.tag` is `k8s-collector-3.49.0`.
 
 ## Supported platforms
 
@@ -33,9 +32,10 @@ connector panel can generate the complete install command and start a collection
 Job immediately. A successful Job confirms upload; check Nullify for the fresh
 inventory and audit to confirm ingestion.
 
-The examples in this branch use chart 0.6.1 and its source-qualified upload
-contract. A deployment that returns chart 0.5.0 uses the older upload contract.
-Use its generated installation command; do not upgrade only the chart or image.
+The generated command sets `NULLIFY_S3_SOURCE_PREFIX` on the CronJob after the
+Helm install. This chart does not expose that variable, so run the full
+generated command on every install or upgrade. Do not use chart 0.6.0 or image
+`k8s-collector-4.0.0`: that image is not published.
 
 The chart does not create its namespace. Let Helm create it:
 
@@ -43,7 +43,7 @@ The chart does not create its namespace. Let Helm create it:
 helm repo add nullify https://nullify-platform.github.io/nullify-cloud-connector/
 helm repo update
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.6.1 --namespace nullify --create-namespace \
+  --version 0.6.2 --namespace nullify --create-namespace \
   -f values-production.yaml
 ```
 
@@ -56,7 +56,7 @@ The chart refuses to render when a required value is missing or still a placehol
 
 ## Configuration
 
-> **Required values**: `collector.clusterName`, `collector.s3.bucket`, `collector.s3.keyPrefix`, `collector.kms.keyArn`, and
+> **Required values**: `collector.clusterName`, `collector.s3.bucket`, `collector.kms.keyArn`, and
 > `serviceAccount.annotations."eks.amazonaws.com/role-arn"` (EKS) or `collector.gke.awsRoleArn` (GKE).
 > Get these from the Nullify configure page.
 
@@ -69,11 +69,11 @@ The chart refuses to render when a required value is missing or still a placehol
 | `serviceAccount.name` | Name of the service account | `nullify-k8s-collector-sa` |
 | `serviceAccount.namespace` | Namespace of every namespaced object; `""` means the release namespace. Must already exist. | `nullify` |
 | `collector.image.repository` | Image repository | `public.ecr.aws/w4o2j2x4/integrations` |
-| `collector.image.tag` | Image tag | `k8s-collector-4.0.0` |
+| `collector.image.tag` | Image tag | `k8s-collector-3.49.0` |
 | `collector.image.pullPolicy` | Pull policy | `IfNotPresent` |
 | `collector.schedule` | CronJob schedule | `0 0 * * *` (daily at midnight) |
 | `collector.s3.bucket` | S3 bucket for storing data (from Nullify configure page) | `""` (required) |
-| `collector.s3.keyPrefix` | Source prefix returned as `collectorUploadPrefix` | `""` (required) |
+| `collector.s3.keyPrefix` | S3 key prefix | `k8s-collector` |
 | `collector.aws.region` | Region of the **Nullify S3 bucket**, not your cluster. Defaults to the region in `collector.kms.keyArn`; any other value is rejected, because S3 only accepts a KMS key from the bucket's region. | `""` |
 | `collector.clusterName` | Cluster name (must match your actual cluster name) | `""` (required) |
 | `collector.kms.keyArn` | KMS key ARN `arn:aws:kms:<region>:<account-id>:key/<key-id>` or alias ARN `arn:aws:kms:<region>:<account-id>:alias/<name>`, from the Nullify configure page. With an alias, the IAM role's KMS statement must cover the key the alias resolves to, for example `arn:aws:kms:<region>:<account-id>:key/*`; see [KMS alias ARNs](#kms-alias-arns). | `""` (required) |
@@ -163,7 +163,6 @@ collector:
   clusterName: "my-gke-cluster"
   s3:
     bucket: "your-nullify-bucket"
-    keyPrefix: "k8s-collector/YOUR-SOURCE-TENANT-ID/"
   kms:
     keyArn: "arn:aws:kms:us-east-1:123456789012:key/your-key-id"
   gke:
@@ -175,7 +174,7 @@ Then install:
 
 ```bash
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.6.1 --namespace nullify --create-namespace -f values-gke.yaml
+  --version 0.6.2 --namespace nullify --create-namespace -f values-gke.yaml
 ```
 
 ### Other Kubernetes Clusters
@@ -279,9 +278,4 @@ credential references are retained. Collected declarations do not prove
 that a route is programmed or receiving traffic.
 
 Upgrading an existing collector requires both the new image and the updated
-ClusterRole. This chart requires collector 4.0.0 and its source-qualified upload protocol.
-
-
-## Collector 4 source prefix cutover
-
-See the [upgrade and rollback requirements](../../README.md#collector-4-source-prefix-cutover).
+ClusterRole. Publish collector 3.48.0 or later before installing this chart version.
