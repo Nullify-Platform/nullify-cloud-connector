@@ -32,10 +32,8 @@ connector panel can generate the complete install command and start a collection
 Job immediately. A successful Job confirms upload; check Nullify for the fresh
 inventory and audit to confirm ingestion.
 
-The generated command sets `NULLIFY_S3_SOURCE_PREFIX` on the CronJob after the
-Helm install. This chart does not expose that variable, so run the full
-generated command on every install or upgrade. Do not use chart 0.6.0 or image
-`k8s-collector-4.0.0`: that image is not published.
+Do not use chart 0.6.0 or image `k8s-collector-4.0.0`: that image is not
+published.
 
 The chart does not create its namespace. Let Helm create it:
 
