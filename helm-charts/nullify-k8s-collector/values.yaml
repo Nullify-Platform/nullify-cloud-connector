@@ -43,11 +43,11 @@ collector:
     # Must match your actual cluster name exactly
     clusterName: ""
 
-    # Same versioned tag as the Terraform k8s-resources default. Do not float
-    # on k8s-collector-latest: a moved tag is what every Helm install runs.
+    # Do not float on k8s-collector-latest: a moved tag is what every Helm
+    # install runs.
     image:
         repository: public.ecr.aws/w4o2j2x4/integrations
-        tag: k8s-collector-4.0.0
+        tag: k8s-collector-3.49.0
         pullPolicy: IfNotPresent
 
     # Resource limits
@@ -62,7 +62,7 @@ collector:
     # S3 configuration (from Nullify configure page)
     s3:
         bucket: ""
-        keyPrefix: ""
+        keyPrefix: k8s-collector
 
     # KMS key ARN from the Nullify configure page:
     # arn:aws:kms:<region>:<account-id>:key/<key-id>, or an alias ARN

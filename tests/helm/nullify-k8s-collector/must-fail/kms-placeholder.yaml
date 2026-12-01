@@ -2,7 +2,6 @@
 collector:
   clusterName: example-eks-cluster
   s3:
-    keyPrefix: k8s-collector/GitHub-10000001/
     bucket: example-nullify-bucket
   kms:
     keyArn: arn:aws:kms:REGION:ACCOUNT:key/KEY-ID
