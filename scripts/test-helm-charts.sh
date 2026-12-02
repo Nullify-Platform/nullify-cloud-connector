@@ -30,17 +30,18 @@ rendered_images() {
 }
 
 # manifest_status prints the HTTP status of an anonymous manifest request for
-# an image reference: 200 when the image exists, 404 when it does not.
+# an image reference: 200 when the image exists, 404 when it does not, and 000
+# when the registry cannot be reached.
 manifest_status() {
   local ref="$1" registry path tag url challenge realm service token
   registry="${ref%%/*}"
   path="${ref#*/}"
   if [[ "$ref" != */* || ( "$registry" != *.* && "$registry" != *:* ) ]]; then
-    registry=docker.io
+    registry="docker.io"
     path="$ref"
   fi
   if [[ "$registry" == docker.io ]]; then
-    registry=registry-1.docker.io
+    registry="registry-1.docker.io"
     [[ "$path" == */* ]] || path="library/$path"
   fi
   if [[ "$path" == *@* ]]; then
@@ -55,14 +56,14 @@ manifest_status() {
 
   url="https://$registry/v2/$path/manifests/$tag"
   local accept="application/vnd.oci.image.index.v1+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json"
-  challenge="$(curl -sS --retry 3 -o /dev/null -D - -H "Accept: $accept" "$url" | tr -d '\r' | sed -n 's/^[Ww][Ww][Ww]-[Aa]uthenticate: *Bearer *//p')"
+  challenge="$( (curl -sS --retry 3 -o /dev/null -D - -H "Accept: $accept" "$url" || true) | tr -d '\r' | sed -n 's/^[Ww][Ww][Ww]-[Aa]uthenticate: *Bearer *//p')"
   if [ -n "$challenge" ]; then
     realm="$(sed -nE 's/.*realm="([^"]*)".*/\1/p' <<<"$challenge")"
     service="$(sed -nE 's/.*service="([^"]*)".*/\1/p' <<<"$challenge")"
-    token="$(curl -sS --retry 3 -G "$realm" --data-urlencode "service=$service" --data-urlencode "scope=repository:$path:pull" | jq -r '.token // .access_token // empty')"
-    curl -sS --retry 3 -o /dev/null -w '%{http_code}' -H "Accept: $accept" -H "Authorization: Bearer $token" "$url"
+    token="$(curl -sS --retry 3 -G "$realm" --data-urlencode "service=$service" --data-urlencode "scope=repository:$path:pull" | jq -r '.token // .access_token // empty' 2>/dev/null || true)"
+    curl -sS --retry 3 -o /dev/null -w '%{http_code}' -H "Accept: $accept" -H "Authorization: Bearer $token" "$url" || true
   else
-    curl -sS --retry 3 -o /dev/null -w '%{http_code}' -H "Accept: $accept" "$url"
+    curl -sS --retry 3 -o /dev/null -w '%{http_code}' -H "Accept: $accept" "$url" || true
   fi
 }
 
@@ -83,8 +84,11 @@ fi
 
 while read -r image; do
   status="$(manifest_status "$image")"
-  if [ "$status" != 200 ]; then
-    echo "::error file=$chart/values.yaml::image $image is not published (HTTP $status)"
+  if [ "$status" = 404 ]; then
+    echo "::error file=$chart/values.yaml::image $image is not published"
+    exit 1
+  elif [ "$status" != 200 ]; then
+    echo "::error file=$chart/values.yaml::image $image could not be checked (HTTP $status)"
     exit 1
   fi
   echo "image published: $image"
@@ -94,7 +98,15 @@ for v in "tests/helm/$name/missing-image"/*.yaml; do
   helm template "$name" "$chart" -f "$v" >"$rendered"
   missing=""
   while read -r image; do
-    [ "$(manifest_status "$image")" = 200 ] || missing="$image"
+    status="$(manifest_status "$image")"
+    case "$status" in
+      200) ;;
+      404) missing="$image" ;;
+      *)
+        echo "::error file=$v::image $image could not be checked (HTTP $status)"
+        exit 1
+        ;;
+    esac
   done < <(rendered_images "$rendered")
   if [ -z "$missing" ]; then
     echo "::error file=$v::every rendered image exists, but one must be reported missing"
