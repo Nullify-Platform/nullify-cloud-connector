@@ -322,7 +322,8 @@ nullify-cloud-connector/
 │
 ├── 🔧 scripts/                           # Repository tooling
 │   ├── publish-helm-repo.sh              # Build the GitHub Pages Helm repository (keeps every published version)
-│   └── test-helm-charts.sh               # Lint and render one chart (used by CI)
+│   ├── test-helm-charts.sh               # Lint and render one chart (used by CI)
+│   └── test-k8s-collector-kind.sh        # Install the collector chart in kind and check its S3 upload (used by CI)
 │
 ├── ⚙️ helm-charts/                       # 🎯 KUBERNETES DEPLOYMENT
 │   ├── nullify-k8s-collector/            # Main Helm chart for K8s collector
