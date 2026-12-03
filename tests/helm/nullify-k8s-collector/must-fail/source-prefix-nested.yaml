@@ -1,0 +1,16 @@
+# expect: collector.s3.sourcePrefix must be the k8s-collector-scoped/<source>/ upload prefix
+cloudProvider: aws
+collector:
+  clusterName: example-eks-cluster
+  s3:
+    bucket: example-nullify-bucket
+    sourcePrefix: k8s-collector-scoped/a/b/
+  kms:
+    keyArn: arn:aws:kms:eu-central-1:123456789012:key/00000000-0000-0000-0000-000000000000
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/AWSIntegration-example-NullifyReadOnlyRole
+labels:
+  environment: ci
+nodeSelector:
+  node-type: system

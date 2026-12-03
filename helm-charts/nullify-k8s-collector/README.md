@@ -30,7 +30,8 @@ Use the chart version, image tag and upload prefix returned by your Nullify
 deployment's `GET /admin/integrations/cloud/k8s/setup` endpoint. The Kubernetes
 connector panel can generate the complete install command and start a collection
 Job immediately. A successful Job confirms upload; check Nullify for the fresh
-inventory and audit to confirm ingestion.
+inventory and audit to confirm ingestion. When you write the values yourself,
+set `collector.s3.sourcePrefix` to the upload prefix the panel shows.
 
 Do not use chart 0.6.0 or image `k8s-collector-4.0.0`: that image is not
 published.
@@ -41,7 +42,7 @@ The chart does not create its namespace. Let Helm create it:
 helm repo add nullify https://nullify-platform.github.io/nullify-cloud-connector/
 helm repo update
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.6.2 --namespace nullify --create-namespace \
+  --version 0.7.0 --namespace nullify --create-namespace \
   -f values-production.yaml
 ```
 
@@ -72,6 +73,7 @@ The chart refuses to render when a required value is missing or still a placehol
 | `collector.schedule` | CronJob schedule | `0 0 * * *` (daily at midnight) |
 | `collector.s3.bucket` | S3 bucket for storing data (from Nullify configure page) | `""` (required) |
 | `collector.s3.keyPrefix` | S3 key prefix | `k8s-collector` |
+| `collector.s3.sourcePrefix` | Upload prefix from the Nullify Kubernetes setup panel. When set, uploads go under it instead of `keyPrefix`. | `""` |
 | `collector.aws.region` | Region of the **Nullify S3 bucket**, not your cluster. Defaults to the region in `collector.kms.keyArn`; any other value is rejected, because S3 only accepts a KMS key from the bucket's region. | `""` |
 | `collector.clusterName` | Cluster name (must match your actual cluster name) | `""` (required) |
 | `collector.kms.keyArn` | KMS key ARN `arn:aws:kms:<region>:<account-id>:key/<key-id>` or alias ARN `arn:aws:kms:<region>:<account-id>:alias/<name>`, from the Nullify configure page. With an alias, the IAM role's KMS statement must cover the key the alias resolves to, for example `arn:aws:kms:<region>:<account-id>:key/*`; see [KMS alias ARNs](#kms-alias-arns). | `""` (required) |
@@ -172,7 +174,7 @@ Then install:
 
 ```bash
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.6.2 --namespace nullify --create-namespace -f values-gke.yaml
+  --version 0.7.0 --namespace nullify --create-namespace -f values-gke.yaml
 ```
 
 ### Other Kubernetes Clusters
