@@ -15,11 +15,9 @@ The Nullify k8s-collector on GKE uses a projected Kubernetes ServiceAccount toke
 
 2. Paste the URL into the Nullify console under **Settings → Connectors → GCP → GKE OIDC issuer URLs**.
 
-3. Nullify returns the **role ARN**. Obtain the exact `collectorUploadPrefix`, bucket and KMS key from your deployment settings and confirm the paired backend rollout. Follow the maintained [GKE Helm installation example](../../../../helm-charts/nullify-k8s-collector/README.md#gke-with-a-projected-kubernetes-token) for values and installation commands. Copy the issued upload prefix exactly; do not construct it from the tenant ID.
+3. Nullify returns the **role ARN**. Obtain the bucket and KMS key from your deployment settings. Follow the [GKE Helm installation example](../../../../helm-charts/nullify-k8s-collector/README.md#gke-with-a-projected-kubernetes-token) for the chart and values that match your deployment. If Nullify provides a source-qualified deployment, copy its exact `collectorUploadPrefix`.
 
 **Prerequisites:** Any GKE cluster, K8s 1.22+. No GKE Workload Identity setup required.
-
-Run the source-chart command from a reviewed repository checkout after release compatibility is confirmed. For the published chart 0.5.0, use that release's values and instructions rather than substituting the collector 4 image.
 
 ## Scope of this module
 

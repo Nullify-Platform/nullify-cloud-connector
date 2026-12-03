@@ -124,7 +124,7 @@ aws cloudformation describe-stacks \
 
 ### 3. Deploy with EKS Integration
 
-The current EKS collector template requires the exact `CollectorUploadPrefix` from a compatible Nullify backend. Confirm the paired backend rollout and deploy collector 4 with the same prefix. If the value is unavailable, stop and ask Nullify for a complete compatible version set; do not combine the current role policy with a 3.x collector. See the [cutover and rollback requirements](../../README.md#collector-4-source-prefix-cutover). Replace the prefix and KMS placeholders below with supplied deployment values.
+The current EKS collector template requires the exact `CollectorUploadPrefix` from a compatible Nullify backend. Confirm the matching collector image, IAM policy and backend with Nullify before applying it. Published Helm chart 0.6.2 uses the legacy upload layout. See the [cutover and rollback requirements](../../README.md#collector-4-source-prefix-cutover). Replace the prefix and KMS placeholders below with supplied deployment values.
 
 ```bash
 # For EKS clusters, enable integration

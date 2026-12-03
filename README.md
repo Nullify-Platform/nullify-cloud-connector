@@ -81,15 +81,15 @@ Azure cloud access is separate from Entra sign-in, Azure DevOps, and Teams. The 
 - GCP project with `gcloud` authenticated
 - Org or folder admin access (for WIF pool + IAM bindings)
 - Values from the Nullify console: OIDC issuer URI, Tenant ID
-- (Optional) GKE cluster with its [OIDC issuer registered with Nullify](helm-charts/nullify-k8s-collector/README.md#gke-with-workload-identity-federation) for the Kubernetes collector
+- (Optional) GKE cluster with its [OIDC issuer registered with Nullify](helm-charts/nullify-k8s-collector/README.md#gke-with-a-projected-kubernetes-token) for the Kubernetes collector
 
 ---
 
 ## Helm release compatibility
 
-The public Helm index now serves collector chart **0.6.0** with image **4.0.0** and readonly-access chart **0.1.0**. Publication was verified on 11 November 2026 after releasing the queued GitHub Pages workflow. Collector **0.5.0**, with image **3.48.0**, remains available for the existing backend contract. Collector 4 requires `collector.s3.keyPrefix` from a compatible backend. Confirm the backend rollout and exact `collectorUploadPrefix` with Nullify before upgrading. Do not infer the prefix or upgrade only the image.
+The public Helm index serves collector chart **0.6.2** with image **3.49.0** and read-only access chart **0.1.0**. Collector chart 0.6.2 uses the legacy upload layout. Chart 0.6.0 remains indexed and references the unpublished collector 4.0.0 image.
 
-The current CloudFormation and Terraform collector paths also require the source-prefix contract; pinning Helm 0.5.0 does not make current IAM templates compatible with an older backend. Use the complete template/chart version set confirmed by Nullify.
+The current CloudFormation and Terraform collector paths require a source-qualified prefix. Confirm the complete chart, image, IAM template and backend version set with Nullify before changing an existing collector's upload layout.
 
 ## ⚙️ **Helm Chart Deployment**
 
@@ -115,7 +115,7 @@ serviceAccount:
 EOF
 
 # 3. Install the chart
-helm install nullify-collector nullify/nullify-k8s-collector --version 0.5.0 \
+helm install nullify-collector nullify/nullify-k8s-collector --version 0.6.2 \
   -f values-production.yaml \
   --namespace nullify \
   --create-namespace
@@ -126,7 +126,7 @@ kubectl get all -n nullify
 
 ### **Option 2: Install from Source**
 
-Obtain the exact `collectorUploadPrefix` and confirm source-version compatibility with Nullify before following this path.
+Confirm that the checked-out chart matches your deployment's backend and IAM grants before following this path.
 
 ```bash
 # 1. Clone this repository
@@ -420,7 +420,7 @@ serviceAccount:
 
 ### **Basic Configuration**
 
-For chart 0.6.0, use the exact source-qualified prefix supplied by a compatible Nullify deployment. Replace every placeholder below; if the prefix is unavailable, stop and request compatible deployment values. Use the earlier 0.5.0 quick start only with the matching existing backend and IAM policy.
+These values apply to collector chart 0.6.2 and its legacy upload layout. Replace every placeholder with the deployment values from Nullify.
 
 ```yaml
 collector:
@@ -429,7 +429,7 @@ collector:
   clusterName: "your-cluster-name"   # Must match your actual EKS cluster name
   s3:
     bucket: "your-nullify-bucket"
-    keyPrefix: "k8s-collector/YOUR-SOURCE-TENANT-ID/"
+    keyPrefix: "k8s-collector"
   kms:
     keyArn: "arn:aws:kms:us-west-2:123456789012:key/your-key-id"
   schedule: "0 2 * * *"              # Daily at 2 AM UTC
@@ -489,11 +489,11 @@ Collector releases up to 0.2.0 were tagged `vX.Y.Z`; only 0.2.0 of those is stil
 
 ### **Deployment Management**
 
-The following command keeps the 0.5.0 contract. To upgrade to 0.6.0, first complete the [collector 4 cutover](#collector-4-source-prefix-cutover), including paired backend, IAM policy and exact prefix.
+This command upgrades to the published 0.6.2 chart and keeps the legacy upload layout.
 
 ```bash
-# Keep the version used by the existing-backend quick start
-helm upgrade nullify-collector nullify/nullify-k8s-collector --version 0.5.0 \
+# Upgrade to the version used by the quick start
+helm upgrade nullify-collector nullify/nullify-k8s-collector --version 0.6.2 \
   -f values-production.yaml \
   --namespace nullify
 
@@ -595,6 +595,10 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 **Remember**: This repository contains generic templates. Always use placeholder values and obtain real configuration from the Nullify configure page.
 
 ## Collector 4 source prefix cutover
+
+Collector 4.0.0 is not published yet. Until it is, chart 0.6.2 and later
+deploy collector 3.49.0. Chart 0.6.0 defaults to the unpublished image: do
+not install it. The steps below apply once 4.0.0 is published.
 
 Collector image `k8s-collector-4.0.0` uploads under the source-qualified prefix
 returned by Nullify settings as `collectorUploadPrefix`. Upgrade the image and

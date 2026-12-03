@@ -1,17 +1,13 @@
-# expect: collector.s3.keyPrefix must be the source-qualified
-# EKS install with every required value; labels exercise the labels helper.
+# A tag that was never published must fail the image check.
 cloudProvider: aws
 collector:
   clusterName: example-eks-cluster
+  image:
+    tag: k8s-collector-0.0.0-unpublished
   s3:
-    keyPrefix: k8s-collector/k8s-collector/
     bucket: example-nullify-bucket
   kms:
     keyArn: arn:aws:kms:eu-central-1:123456789012:key/00000000-0000-0000-0000-000000000000
 serviceAccount:
   annotations:
     eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/AWSIntegration-example-NullifyReadOnlyRole
-labels:
-  environment: ci
-nodeSelector:
-  node-type: system

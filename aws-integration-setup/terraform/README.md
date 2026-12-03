@@ -10,7 +10,7 @@ This directory targets AWS provider v5. If your project uses AWS provider v6, us
 
 ## Collector version compatibility
 
-The current `k8s-resources` module deploys collector 4.0.0 and requires `collector_upload_prefix` whenever the collector is enabled. Obtain the exact `collectorUploadPrefix` and confirm the paired Nullify backend rollout first. Pass that same prefix to the AWS integration role module and each collector module. Do not apply current collector templates to an older backend or upgrade only the image. See the [cutover and rollback requirements](../../README.md#collector-4-source-prefix-cutover). Cloud-only and managed-scan configurations do not need a collector upload prefix.
+The current `k8s-resources` module defaults to the unpublished collector 4.0.0 image and requires `collector_upload_prefix` whenever the collector is enabled. Confirm a compatible image, backend and IAM rollout with Nullify before enabling it. Pass the exact `collectorUploadPrefix` to the AWS integration role module and each collector module. See the [cutover and rollback requirements](../../README.md#collector-4-source-prefix-cutover). Cloud-only and managed-scan configurations do not need a collector upload prefix.
 
 ## Requirements
 
@@ -356,7 +356,7 @@ This is the same value as `collector.clusterName` in the `nullify-k8s-collector`
 
 A cluster cannot run the collector and the managed scan at once: the collector's upload registers it as on-prem keyed on `cluster_name`, the managed scan registers the same cluster as its EKS ARN, and nothing joins the two, so running both lists the cluster twice with its pods and containers duplicated. This is enforced by `eks-managed-scan-access`'s `collector_cluster_arns` variable, not by a `k8s-resources` flag combination: pass it the cluster ARNs where `enable_collector` is `true` and the module fails at plan for any of them. To change mode, apply the new one and ask Nullify to remove the old cluster registration.
 
-`collector_image` defaults to `public.ecr.aws/w4o2j2x4/integrations:k8s-collector-4.0.0`, a pinned tag of Nullify's ECR Public image. The `nullify-k8s-collector` chart 0.6.0 defaults to the same tag. Both require the collector 4 source-prefix contract. Earlier versions defaulted to `nullify/k8s-collector:latest` on Docker Hub, which Nullify does not publish; if you set that value explicitly, replace it.
+`collector_image` defaults to `public.ecr.aws/w4o2j2x4/integrations:k8s-collector-4.0.0`, the unpublished image for this module's source-prefix contract. Published Helm chart 0.6.2 uses the legacy upload layout. If you configured the earlier `nullify/k8s-collector:latest` Docker Hub reference, obtain a compatible published image from Nullify before replacing it.
 
 ## Outputs
 
