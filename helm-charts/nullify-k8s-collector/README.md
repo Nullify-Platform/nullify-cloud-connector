@@ -11,8 +11,7 @@ This Helm chart deploys a Kubernetes collector for the Nullify platform to gathe
 - Egress from the collector pod over HTTPS to `public.ecr.aws`, and to STS and S3 in the Nullify bucket's region
 
 > **Image tag:** the default `collector.image.tag` is `k8s-collector-3.49.0`,
-> the same pin as the Terraform `k8s-resources` module. Publish and verify the
-> combined inventory-and-transport image before deploying this chart.
+> the same pin as the Terraform `k8s-resources` module.
 
 ## Supported platforms
 
@@ -32,11 +31,11 @@ Use the chart version, image tag and upload prefix returned by your Nullify
 deployment's `GET /admin/integrations/cloud/k8s/setup` endpoint. The Kubernetes
 connector panel can generate the complete install command and start a collection
 Job immediately. A successful Job confirms upload; check Nullify for the fresh
-inventory and audit to confirm ingestion.
+inventory and audit to confirm ingestion. When you write the values yourself,
+set `collector.s3.sourcePrefix` to the upload prefix the panel shows.
 
-The examples in this branch use chart 0.7.0 and its source-qualified upload
-contract. Deployments that return chart 0.6.1 or earlier use the older upload contract.
-Use its generated installation command; do not upgrade only the chart or image.
+The examples use chart 0.8.0. Do not use chart 0.6.0 or image
+`k8s-collector-4.0.0`: that image is not published.
 
 The chart does not create its namespace. Let Helm create it:
 
@@ -44,7 +43,7 @@ The chart does not create its namespace. Let Helm create it:
 helm repo add nullify https://nullify-platform.github.io/nullify-cloud-connector/
 helm repo update
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.7.0 --namespace nullify --create-namespace \
+  --version 0.8.0 --namespace nullify --create-namespace \
   -f values-production.yaml
 ```
 
@@ -57,7 +56,7 @@ The chart refuses to render when a required value is missing or still a placehol
 
 ## Configuration
 
-> **Required values**: `collector.clusterName`, `collector.s3.bucket`, `collector.kms.keyArn`, `collector.s3.keyPrefix`, and
+> **Required values**: `collector.clusterName`, `collector.s3.bucket`, `collector.kms.keyArn`, and
 > `serviceAccount.annotations."eks.amazonaws.com/role-arn"` (EKS) or `collector.gke.awsRoleArn` (GKE).
 > Get these from the Nullify configure page.
 
@@ -74,7 +73,8 @@ The chart refuses to render when a required value is missing or still a placehol
 | `collector.image.pullPolicy` | Pull policy | `IfNotPresent` |
 | `collector.schedule` | CronJob schedule | `0 0 * * *` (daily at midnight) |
 | `collector.s3.bucket` | S3 bucket for storing data (from Nullify configure page) | `""` (required) |
-| `collector.s3.keyPrefix` | Exact `k8s-collector-scoped/<source>/` prefix returned as `collectorUploadPrefix` | `""` (required) |
+| `collector.s3.keyPrefix` | S3 key prefix | `k8s-collector` |
+| `collector.s3.sourcePrefix` | Upload prefix from the Nullify Kubernetes setup panel. When set, uploads go under it instead of `keyPrefix`. | `""` |
 | `collector.aws.region` | Region of the **Nullify S3 bucket**, not your cluster. Defaults to the region in `collector.kms.keyArn`; any other value is rejected, because S3 only accepts a KMS key from the bucket's region. | `""` |
 | `collector.clusterName` | Cluster name (must match your actual cluster name) | `""` (required) |
 | `collector.kms.keyArn` | KMS key ARN `arn:aws:kms:<region>:<account-id>:key/<key-id>` or alias ARN `arn:aws:kms:<region>:<account-id>:alias/<name>`, from the Nullify configure page. With an alias, the IAM role's KMS statement must cover the key the alias resolves to, for example `arn:aws:kms:<region>:<account-id>:key/*`; see [KMS alias ARNs](#kms-alias-arns). | `""` (required) |
@@ -178,7 +178,7 @@ collector:
   clusterName: "my-gke-cluster"
   s3:
     bucket: "your-nullify-bucket"
-    keyPrefix: "k8s-collector-scoped/YOUR-SOURCE-TENANT-ID/"
+    sourcePrefix: "k8s-collector-scoped/YOUR-SOURCE-ID/"
   kms:
     keyArn: "arn:aws:kms:us-east-1:123456789012:key/your-key-id"
   gke:
@@ -190,7 +190,7 @@ Then install:
 
 ```bash
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.7.0 --namespace nullify --create-namespace -f values-gke.yaml
+  --version 0.8.0 --namespace nullify --create-namespace -f values-gke.yaml
 ```
 
 ### Other Kubernetes Clusters
@@ -303,17 +303,17 @@ See the [upgrade and rollback requirements](../../README.md#source-qualified-col
 
 ## Discovered resource grants
 
-Chart 0.7.0 accepts the [generated discovery RBAC values](../../README.md#discovered-kubernetes-resource-permissions).
+Chart 0.8.0 accepts the [generated discovery RBAC values](../../README.md#discovered-kubernetes-resource-permissions).
 Review the file, then add it after your existing collector values:
 
 ```bash
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.7.0 --namespace nullify --create-namespace \
+  --version 0.8.0 --namespace nullify --create-namespace \
   -f values-production.yaml -f discovered-rbac.json
 ```
 
 The script does not apply RBAC. New CRDs require regeneration and a reviewed chart
 upgrade. Existing extra rules are replaced by the generated `extraRules` list;
 merge any required hand-written rules into that list before you install it.
-Chart 0.7.0 and the Terraform defaults require the published and verified
-`k8s-collector-3.49.0` image. Do not roll out these defaults before that image exists.
+Chart 0.8.0 and the Terraform defaults use the published
+`k8s-collector-3.49.0` image.

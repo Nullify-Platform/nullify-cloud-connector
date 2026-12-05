@@ -34,8 +34,10 @@ spec:
               value: "{{ .Values.collector.s3.bucket }}"
             - name: NULLIFY_S3_KEY_PREFIX
               value: "{{ .Values.collector.s3.keyPrefix }}"
+            {{- with .Values.collector.s3.sourcePrefix }}
             - name: NULLIFY_S3_SOURCE_PREFIX
-              value: "{{ .Values.collector.s3.keyPrefix }}"
+              value: {{ . | quote }}
+            {{- end }}
             - name: AWS_REGION
               value: "{{ include "k8s-collector.awsRegion" . }}"
             - name: NULLIFY_COLLECT_SECRETS

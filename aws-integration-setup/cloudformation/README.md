@@ -18,7 +18,7 @@ This template creates:
 
 1. **Obtain Configuration Values from Nullify Configure Page**:
    - Log in to your Nullify configure page
-   - Navigate to Configure > Integrations
+   - Navigate to **Settings → Connectors → AWS**
    - Select AWS integration to begin setup
    - Note the provided values:
      - External ID for your account
@@ -35,7 +35,7 @@ This template creates:
    - OIDC provider URL (see [Getting EKS OIDC URL](#getting-eks-oidc-url) below)
    - **Helm charts or Kubernetes manifests** to deploy the collector cronjobs
 
-> 📖 **Reference**: For detailed setup instructions, see the [Nullify AWS Integration Documentation](https://docs.nullify.ai/integrations/aws/configuration).
+> 📖 **Reference**: For detailed setup instructions, see the [Nullify AWS Integration Documentation](https://docs.nullify.ai/connectors/aws/configuration).
 
 **Alternative**: Contact Nullify Support for assistance with configuration values.
 
@@ -68,10 +68,7 @@ oidc.eks.us-west-2.amazonaws.com/id/ABCDEF1234567890ABCDEF1234567890
 3. Go to the **Configuration** tab
 4. Under **Details**, look for **OpenID Connect provider URL**
 
-### Method 3: kubectl (if you have cluster access)
-```bash
-kubectl get configmap aws-auth -n kube-system -o yaml | grep "oidc"
-```
+The `aws-auth` ConfigMap does not supply the cluster OIDC issuer. Use the AWS CLI or EKS console methods above.
 
 ### OIDC URL Format
 - **Full URL format**: `https://oidc.eks.REGION.amazonaws.com/id/CLUSTER_ID`
@@ -127,6 +124,8 @@ aws cloudformation describe-stacks \
 
 ### 3. Deploy with EKS Integration
 
+The current EKS collector template requires the exact `CollectorUploadPrefix` from a compatible Nullify backend. Confirm the matching collector image, IAM policy and backend with Nullify before applying it. Published Helm chart 0.6.2 uses the legacy upload layout. See the [cutover and rollback requirements](../../README.md#source-qualified-collector-prefix-cutover). Replace the prefix and KMS placeholders below with supplied deployment values.
+
 ```bash
 # For EKS clusters, enable integration
 # First, get your OIDC URL (see "Getting EKS OIDC URL" section above)
@@ -143,6 +142,7 @@ aws cloudformation create-stack \
     ParameterKey=NullifyS3Bucket,ParameterValue=NULLIFY-BUCKET \
     ParameterKey=EnableEKSIntegration,ParameterValue=true \
     ParameterKey=CollectorUploadPrefix,ParameterValue=k8s-collector-scoped/YOUR-SOURCE-TENANT-ID/ \
+    ParameterKey=NullifyKMSKeyArn,ParameterValue=arn:aws:kms:us-west-2:123456789012:key/YOUR-KEY-ID \
     ParameterKey=EKSOidcProviderURL,ParameterValue=$OIDC_URL \
   --capabilities CAPABILITY_NAMED_IAM
 
@@ -157,7 +157,8 @@ aws cloudformation create-stack \
     ParameterKey=NullifyS3Bucket,ParameterValue=NULLIFY-BUCKET \
     ParameterKey=EnableEKSIntegration,ParameterValue=true \
     ParameterKey=CollectorUploadPrefix,ParameterValue=k8s-collector-scoped/YOUR-SOURCE-TENANT-ID/ \
-    ParameterKey=EKSOidcProviderURL,ParameterValue=A78D8794A06CAE5791C5812CDB164C7D.gr7.ap-southeast-2.eks.amazonaws.com \
+    ParameterKey=NullifyKMSKeyArn,ParameterValue=arn:aws:kms:us-west-2:123456789012:key/YOUR-KEY-ID \
+    ParameterKey=EKSOidcProviderURL,ParameterValue=oidc.eks.us-west-2.amazonaws.com/id/YOUR-OIDC-ID \
   --capabilities CAPABILITY_NAMED_IAM
 ```
 
@@ -188,7 +189,8 @@ The account check runs on every request rather than at deploy time because Cloud
 
 Update an existing stack, keeping its current values and supplying the exact
 `CollectorUploadPrefix` issued by Nullify for an enabled EKS collector. Keep an
-existing access point ARN; a bucket grant does not cover access point uploads:
+existing access point ARN; a bucket grant does not cover access point uploads. Include the trailing slash and use the same value in Helm's
+`collector.s3.sourcePrefix`:
 
 ```bash
 aws cloudformation update-stack \
@@ -200,6 +202,7 @@ aws cloudformation update-stack \
     ParameterKey=CustomerName,UsePreviousValue=true \
     ParameterKey=EKSOidcProviderURL,UsePreviousValue=true \
     ParameterKey=EnableEKSIntegration,UsePreviousValue=true \
+    ParameterKey=CollectorUploadPrefix,ParameterValue=EXACT-COLLECTOR-UPLOAD-PREFIX \
     ParameterKey=ExternalID,UsePreviousValue=true \
     ParameterKey=NullifyS3Bucket,UsePreviousValue=true \
     ParameterKey=NullifyS3AccessPointArn,UsePreviousValue=true \
@@ -208,11 +211,19 @@ aws cloudformation update-stack \
   --capabilities CAPABILITY_NAMED_IAM
 ```
 
-If EKS integration is disabled, omit `CollectorUploadPrefix`. For later updates
-that already have the correct scoped prefix, use `CollectorUploadPrefix,UsePreviousValue=true`
-instead of supplying the value again.
+Once the stack has the correct prefix, preserve it on later updates with
+`ParameterKey=CollectorUploadPrefix,UsePreviousValue=true`. If EKS integration
+is disabled and you are leaving it disabled, omit the prefix line.
 
 `UsePreviousValue=true` only works for parameters the stack's current template already has. A stack deployed from an older template version may lack `EKSOidcProviderURL`, `EnableEKSIntegration`, `NullifyS3AccessPointArn` or `NullifyKMSKeyArn`: for those, replace `UsePreviousValue=true` with `ParameterValue=...` (or drop the line to take the default), and keep `--template-body file://nullify-cloudformation-template.json` so the new template is used.
+
+If EKS collector integration is enabled, add `ParameterKey=CollectorUploadPrefix,ParameterValue=ISSUED-PREFIX/` to the update command. Copy the exact `collectorUploadPrefix` from Nullify settings, including its trailing slash. On later updates, use `ParameterKey=CollectorUploadPrefix,UsePreviousValue=true` to preserve the configured prefix. Apply the same parameter to each enabled stack when updating a StackSet.
+
+### Connector permission preflight
+
+The read-only role can call `iam:SimulatePrincipalPolicy` only for its own role ARN. Nullify uses this read-only diagnostic to check collector permissions; it does not grant the simulated actions or permit changes to IAM. The Session Manager document grant remains restricted to `SSM-SessionManagerRunShell`.
+
+Existing installations need the updated template applied through their existing stack or StackSet. Deploy the resource-aware Nullify permission probe before updating the connector: an older probe evaluates `ssm:GetDocument` against `*` and can report a false gap for the restricted document grant. A successful role assumption alone does not prove complete collector coverage.
 
 ### 5. Collector upload target
 
@@ -227,7 +238,7 @@ With `EnableEKSIntegration=true` and `NullifyS3AccessPointArn` set, the S3 acces
     ParameterKey=NullifyS3AccessPointArn,ParameterValue=arn:aws:s3:REGION:NULLIFY-ACCOUNT:accesspoint/NAME \
 ```
 
-On an existing stack, add that line to the `update-stack` command above.
+On an existing stack, add that line to the `update-stack` command above. If the stack already has the correct access point ARN, use `ParameterKey=NullifyS3AccessPointArn,UsePreviousValue=true`.
 
 ### Stack outputs
 

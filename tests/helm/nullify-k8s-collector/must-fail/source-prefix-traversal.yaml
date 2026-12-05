@@ -1,11 +1,10 @@
-# expect: collector.s3.keyPrefix must be the source-qualified
-# EKS install with every required value; labels exercise the labels helper.
+# expect: collector.s3.sourcePrefix must be the k8s-collector-scoped/<source>/ upload prefix
 cloudProvider: aws
 collector:
   clusterName: example-eks-cluster
   s3:
-    keyPrefix: k8s-collector/*/
     bucket: example-nullify-bucket
+    sourcePrefix: k8s-collector-scoped/../other/
   kms:
     keyArn: arn:aws:kms:eu-central-1:123456789012:key/00000000-0000-0000-0000-000000000000
 serviceAccount:

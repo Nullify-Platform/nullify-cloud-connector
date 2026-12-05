@@ -108,11 +108,15 @@ Rejects missing or placeholder values the CronJob cannot run without.
 {{- if not (regexMatch "^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:(key/(mrk-)?[a-f0-9-]+|alias/[A-Za-z0-9/_-]+)$" $keyArn) -}}
 {{- fail (printf "collector.kms.keyArn must be a KMS key ARN (arn:aws:kms:<region>:<account-id>:key/<key-id>, including multi-Region mrk- keys) or alias ARN (arn:aws:kms:<region>:<account-id>:alias/<alias-name>) from the Nullify configure page, got %q." $keyArn) -}}
 {{- end -}}
+{{- with .Values.collector.s3.sourcePrefix -}}
+{{- if contains "YOUR-SOURCE-ID" . -}}
+{{- fail "collector.s3.sourcePrefix is still the placeholder: copy the upload prefix from the Nullify Kubernetes setup panel" -}}
+{{- end -}}
+{{- if not (regexMatch "^k8s-collector-scoped/[A-Za-z0-9][A-Za-z0-9._-]{0,252}/?$" .) -}}
+{{- fail (printf "collector.s3.sourcePrefix must be the k8s-collector-scoped/<source>/ upload prefix from the Nullify Kubernetes setup panel, got %q" .) -}}
+{{- end -}}
+{{- end -}}
 {{- if eq $provider "gcp" -}}
 {{- $_ := required "collector.gke.awsRoleArn is required when cloudProvider is gcp: Nullify provides it after you register the cluster's OIDC issuer" (.Values.collector.gke.awsRoleArn | default .Values.collector.gke.nullifyAwsRoleArn) -}}
-{{- end -}}
-{{- $prefix := required "collector.s3.keyPrefix is required: copy collectorUploadPrefix from Nullify settings" .Values.collector.s3.keyPrefix -}}
-{{- if or (eq (trimSuffix "/" $prefix) "k8s-collector-scoped/k8s-collector") (not (regexMatch "^k8s-collector-scoped/[A-Za-z0-9][A-Za-z0-9._-]{0,252}/?$" $prefix)) -}}
-{{- fail "collector.s3.keyPrefix must be the source-qualified k8s-collector-scoped/<source-tenant-id>/ prefix from Nullify settings" -}}
 {{- end -}}
 {{- end }}

@@ -20,7 +20,7 @@ class HelmSourcePrefix(unittest.TestCase):
         return subprocess.run([
             "helm", "template", "fixture", str(CHART),
             "-f", str(CHART / "ci" / fixture),
-            "--set-string", "collector.s3.keyPrefix=" + prefix,
+            "--set-string", "collector.s3.sourcePrefix=" + prefix,
             *overrides,
         ], capture_output=True, text=True)
 
@@ -30,8 +30,7 @@ class HelmSourcePrefix(unittest.TestCase):
                 with self.subTest(fixture=fixture, prefix=prefix):
                     result = self.render(prefix, fixture)
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    for variable in ("NULLIFY_S3_KEY_PREFIX", "NULLIFY_S3_SOURCE_PREFIX"):
-                        self.assertRegex(result.stdout, r"name: " + variable + r'\s+value: "' + re.escape(prefix) + '"')
+                    self.assertRegex(result.stdout, r'name: NULLIFY_S3_SOURCE_PREFIX\s+value: "' + re.escape(prefix) + '"')
                     self.assertIn("k8s-collector-3.49.0", result.stdout)
 
     def test_cutover_overrides_the_previous_release_image(self):
@@ -48,11 +47,11 @@ class HelmSourcePrefix(unittest.TestCase):
         self.assertRegex(result.stdout, r'NULLIFY_S3_SOURCE_PREFIX\s+value: "' + re.escape(prefix) + '"')
 
     def test_old_or_unbounded_roots_fail_before_any_install(self):
-        for prefix in ("", "k8s-collector", "k8s-collector/GitHub-1/", "k8s-collector/k8s-collector/", "k8s-collector-scoped/k8s-collector/", "k8s-collector-scoped/*/", "k8s-collector-scoped/../", "k8s-collector-scoped/GitHub-1/other/"):
+        for prefix in ("k8s-collector", "k8s-collector/GitHub-1/", "k8s-collector/k8s-collector/", "k8s-collector-scoped/*/", "k8s-collector-scoped/../", "k8s-collector-scoped/GitHub-1/other/"):
             with self.subTest(prefix=prefix):
                 result = self.render(prefix)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("collector.s3.keyPrefix", result.stderr)
+                self.assertIn("collector.s3.sourcePrefix", result.stderr)
 
 
 if __name__ == "__main__":

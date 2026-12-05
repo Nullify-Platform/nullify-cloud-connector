@@ -206,7 +206,7 @@ collector:
     region: "${AWS_REGION}"
   s3:
     bucket: "${S3_BUCKET}"
-    keyPrefix: "${COLLECTOR_UPLOAD_PREFIX}"
+    sourcePrefix: "${COLLECTOR_UPLOAD_PREFIX}"
   kms:
     keyArn: "${KMS_KEY_ARN}"
 EOF

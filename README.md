@@ -1,6 +1,6 @@
 # 🛡️ Nullify Cloud Connector - Infrastructure Templates
 
-**Complete infrastructure templates for deploying Nullify's cloud security integrations across Kubernetes and AWS.**
+**Complete infrastructure templates for deploying Nullify's cloud security integrations across AWS, GCP, Azure, and supported Kubernetes collection paths.**
 
 > 🚨 **SECURITY NOTICE**: This repository contains **GENERIC TEMPLATES ONLY**. Contact Nullify support for production configuration values.
 
@@ -9,10 +9,11 @@
 This repository provides comprehensive infrastructure-as-code templates for integrating Nullify's security platform with your cloud environment. It includes multiple deployment options to suit different infrastructure preferences and requirements.
 
 ### **What's Included**
-- ⚙️ **Helm Charts** - Production-ready Kubernetes deployment for **EKS (IRSA)** and **GKE (Workload Identity)**
+- ⚙️ **Helm Charts** - Production-ready Kubernetes deployment for **EKS (IRSA)** and **GKE (projected Kubernetes service-account tokens)**
 - 🏗️ **CloudFormation Templates** - AWS infrastructure setup with IAM roles and policies
 - 🔧 **Terraform Modules** - Modular infrastructure-as-code for AWS and multi-cluster EKS integration
 - ☁️ **GCP Terraform** - Read-only GCP integration via Workload Identity Federation
+- **Azure Terraform** - Azure subscription or management-group Reader access via workload federation, with optional directory permissions
 - 🤖 **GitHub Actions** - Automated chart publishing and validation
 - 📚 **Documentation** - Comprehensive setup and security guides
 - ❌ **NO real sensitive data, bucket names, or account IDs**
@@ -42,7 +43,7 @@ This repository provides comprehensive infrastructure-as-code templates for inte
 | **🏗️ CloudFormation** | AWS-centric infrastructure, ClickOps teams | AWS CLI, appropriate IAM permissions |
 | **🔧 Terraform (AWS)** | Infrastructure-as-code, multi-cluster teams | Terraform, AWS provider configured |
 | **☁️ Terraform (GCP)** | GCP environments, Workload Identity Federation | Terraform, `gcloud` auth on the host project, org or folder admin access |
-| **☁️ Terraform (GKE collector)** | GKE clusters running the Nullify k8s-collector | Terraform, GKE with Workload Identity enabled |
+| **☁️ Terraform (GKE service account)** | Optional GCP identity resources; not needed for the standard projected-token collector | Terraform; confirm the alternate identity requirement with Nullify |
 
 ### **GCP Quick Start**
 
@@ -55,15 +56,21 @@ $EDITOR terraform.tfvars            # paste values from the Nullify console
 terraform init && terraform apply
 ```
 
-Then paste the `service_account_email` and `workload_identity_provider` outputs into the Nullify console under **Settings → Cloud Integrations → GCP** and click **Verify**.
+Then paste the `service_account_email` and `workload_identity_provider` outputs into the Nullify console under **Settings → Connectors → GCP**, set the matching project, folder or organization scope, select **Save changes**, then **Validate**. Validation checks the saved identity. Confirm fresh inventory separately.
 
 See [`gcp-integration-setup/terraform/README.md`](gcp-integration-setup/terraform/README.md) for the full guide, the org / folder / project scope options, and the gcloud-only installer.
+
+### Azure quick start
+
+Open `azure-integration-setup/terraform`, copy `terraform.tfvars.example`, and fill in the tenant-specific values supplied by Nullify. Choose management-group or subscription scope, review `terraform plan`, then apply it. Paste `entra_tenant_id` and `application_client_id` into **Settings → Connectors → Azure** with Workload Identity Federation selected. Add and enable at least one subscription covered by the Terraform grant, including when the grant is at management-group scope. Select **Save changes**, then **Validate**.
+
+Azure cloud access is separate from Entra sign-in, Azure DevOps, and Teams. The default module grants ARM Reader; optional directory permissions require separate administrator consent. See the [Azure module guide](azure-integration-setup/terraform/README.md).
 
 ### **Prerequisites**
 
 **All methods:**
 1. **Nullify Account** and dashboard access
-2. Log in to **Configure > Integrations** to obtain provider-specific values
+2. Log in to **Settings → Connectors** to obtain provider-specific values
 
 **AWS integration:**
 - AWS account with IAM permissions
@@ -74,15 +81,21 @@ See [`gcp-integration-setup/terraform/README.md`](gcp-integration-setup/terrafor
 - GCP project with `gcloud` authenticated
 - Org or folder admin access (for WIF pool + IAM bindings)
 - Values from the Nullify console: OIDC issuer URI, Tenant ID
-- (Optional) GKE cluster with Workload Identity enabled for Kubernetes collector
+- (Optional) GKE cluster with its [OIDC issuer registered with Nullify](helm-charts/nullify-k8s-collector/README.md#gke-with-a-projected-kubernetes-token) for the Kubernetes collector
 
 ---
+
+## Helm release compatibility
+
+The public Helm index serves collector chart **0.6.2** with image **3.49.0** and read-only access chart **0.1.0**. Collector chart 0.6.2 uses the legacy upload layout. Chart 0.6.0 remains indexed and references the unpublished collector 4.0.0 image.
+
+The current CloudFormation and Terraform collector paths require a source-qualified prefix. Confirm the complete chart, image, IAM template and backend version set with Nullify before changing an existing collector's upload layout.
 
 ## ⚙️ **Helm Chart Deployment**
 
 ### **Option 1: Install from Helm Repository (Recommended)**
 
-Install 0.7.0 after it is published and your tenant backend and upload grants are ready.
+Install 0.8.0 after it is published and your tenant backend and upload grants are ready.
 For existing releases pinned to 0.6.1 or earlier, follow the
 [source-qualified prefix cutover](#source-qualified-collector-prefix-cutover) first.
 
@@ -97,7 +110,7 @@ collector:
   clusterName: "your-cluster-name"     # Must match your actual EKS cluster name
   s3:
     bucket: "your-nullify-bucket"
-    keyPrefix: "k8s-collector-scoped/YOUR-SOURCE-TENANT-ID/"  # Exact collectorUploadPrefix from Nullify
+    sourcePrefix: "k8s-collector-scoped/YOUR-SOURCE-TENANT-ID/"  # Exact collectorUploadPrefix from Nullify
   kms:
     keyArn: "arn:aws:kms:us-west-2:123456789012:key/your-key-id"
 
@@ -108,7 +121,7 @@ EOF
 
 # 3. Install the chart
 helm install nullify-collector nullify/nullify-k8s-collector \
-  --version 0.7.0 \
+  --version 0.8.0 \
   -f values-production.yaml \
   --namespace nullify \
   --create-namespace
@@ -118,6 +131,8 @@ kubectl get all -n nullify
 ```
 
 ### **Option 2: Install from Source**
+
+Confirm that the checked-out chart matches your deployment's backend and IAM grants before following this path.
 
 ```bash
 # 1. Clone this repository
@@ -329,7 +344,8 @@ nullify-cloud-connector/
 │
 ├── 🔧 scripts/                           # Repository tooling
 │   ├── publish-helm-repo.sh              # Build the GitHub Pages Helm repository (keeps every published version)
-│   └── test-helm-charts.sh               # Lint and render one chart (used by CI)
+│   ├── test-helm-charts.sh               # Lint and render one chart (used by CI)
+│   └── test-k8s-collector-kind.sh        # Install the collector chart in kind and check its S3 upload (used by CI)
 │
 ├── ⚙️ helm-charts/                       # 🎯 KUBERNETES DEPLOYMENT
 │   ├── nullify-k8s-collector/            # Main Helm chart for K8s collector
@@ -367,7 +383,7 @@ nullify-cloud-connector/
     ├── 🔧 terraform/                     # Terraform Modules
     │   ├── modules/
     │   │   ├── nullify-gcp-integration/  # WIF pool, provider, SA, IAM bindings
-    │   │   └── nullify-gke-collector/    # GKE k8s-collector deployment
+    │   │   └── nullify-gke-collector/    # Optional GCP service-account identity resources
     │   ├── examples/                     # Example configurations
     │   ├── terraform.tfvars.example      # Example configuration
     │   └── README.md                     # GCP Terraform documentation
@@ -381,7 +397,7 @@ nullify-cloud-connector/
 
 | Component | Purpose | Use When |
 |-----------|---------|----------|
-| **🎯 Helm Charts** | Deploy K8s collector (EKS via IRSA, GKE via Workload Identity) | You have EKS or GKE and prefer K8s-native tools |
+| **🎯 Helm Charts** | Deploy K8s collector (EKS via IRSA, GKE via projected service-account tokens) | You have EKS or GKE and prefer K8s-native tools |
 | **🏗️ CloudFormation** | Set up AWS IAM roles and policies | You prefer AWS-native infrastructure |
 | **🔧 Terraform** | Modular infrastructure-as-code with multi-cluster support | You use Terraform for infrastructure |
 | **🤖 GitHub Actions** | Automated testing and publishing | You want CI/CD for chart updates |
@@ -412,7 +428,7 @@ serviceAccount:
 
 ### **Basic Configuration**
 
-All required values are provided in the Nullify configure page.
+These values apply to collector chart 0.6.2 and its legacy upload layout. Replace every placeholder with the deployment values from Nullify.
 
 ```yaml
 collector:
@@ -421,7 +437,7 @@ collector:
   clusterName: "your-cluster-name"   # Must match your actual EKS cluster name
   s3:
     bucket: "your-nullify-bucket"
-    keyPrefix: "k8s-collector-scoped/YOUR-SOURCE-TENANT-ID/"
+    sourcePrefix: "k8s-collector-scoped/YOUR-SOURCE-TENANT-ID/"
   kms:
     keyArn: "arn:aws:kms:us-west-2:123456789012:key/your-key-id"
   schedule: "0 2 * * *"              # Daily at 2 AM UTC
@@ -480,9 +496,12 @@ Each release is tagged `<chart>-v<version>` (for example `nullify-k8s-collector-
 Collector releases up to 0.2.0 were tagged `vX.Y.Z`; only 0.2.0 of those is still in the repository.
 
 ### **Deployment Management**
+
+This command upgrades to the published 0.6.2 chart and keeps the legacy upload layout.
+
 ```bash
-# Upgrade the chart
-helm upgrade nullify-collector nullify/nullify-k8s-collector \
+# Upgrade to the version used by the quick start
+helm upgrade nullify-collector nullify/nullify-k8s-collector --version 0.6.2 \
   -f values-production.yaml \
   --namespace nullify
 
@@ -585,26 +604,27 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## Source-qualified collector prefix cutover
 
-Collector chart 0.7.0 and image `k8s-collector-3.49.0` use the disjoint
+Collector chart 0.8.0 and image `k8s-collector-3.49.0` use the disjoint
 `k8s-collector-scoped/` upload root. Copy the exact `collectorUploadPrefix`
 returned by the current tenant's Nullify settings. The prefix identifies a
 source; it does not prove that credentials or ingestion are ready.
 
-Deploy the paired backend and its tenant-scoped S3/IAM grants first. Publish and
-verify the combined 3.49.0 inventory-and-transport image before installing these
-charts. The image and chart version in this source tree are release dependencies,
-not evidence that an image has been published or a cluster upgraded.
+Deploy the paired backend and its tenant-scoped S3/IAM grants first. The image
+and chart version in this source tree are release dependencies, not evidence
+that a cluster was upgraded. Do not install chart 0.6.0: it references the
+unpublished `k8s-collector-4.0.0` image.
 
-- Helm: set `collector.s3.keyPrefix` to the issued prefix. Chart 0.7.0 rejects
-  legacy roots and passes it as `NULLIFY_S3_SOURCE_PREFIX`. It also retains the
-  existing `NULLIFY_S3_KEY_PREFIX` setting for wire compatibility.
+- Helm: set `collector.s3.sourcePrefix` to the issued prefix. The chart rejects
+  legacy roots and passes it as `NULLIFY_S3_SOURCE_PREFIX`. Keep
+  `collector.s3.keyPrefix` at its default, `k8s-collector`.
   When upgrading with `--reuse-values`, specify both the prefix and image tag. Helm
   carries the previous release's image tag forward unless you set it explicitly.
 
   ```bash
   helm upgrade RELEASE nullify/nullify-k8s-collector --namespace NAMESPACE \
-    --version 0.7.0 --reuse-values \
-    --set-string collector.s3.keyPrefix=ISSUED-PREFIX/ \
+    --version 0.8.0 --reuse-values \
+    --set-string collector.s3.keyPrefix=k8s-collector \
+    --set-string collector.s3.sourcePrefix=ISSUED-PREFIX/ \
     --set-string collector.image.tag=k8s-collector-3.49.0
   ```
 
@@ -616,8 +636,9 @@ not evidence that an image has been published or a cluster upgraded.
 Old credentials that grant `k8s-collector/*` do not grant access to the new root.
 Install the new exact source grant before upgrading the collector. Replace the
 legacy `k8s-collector/<source>/` value in your saved Helm values or Terraform
-variables with the issued `k8s-collector-scoped/<source>/` value. Retaining the
-legacy value, including through `--reuse-values`, fails the 0.7.0 validator.
+variables with the issued `k8s-collector-scoped/<source>/` value. In Helm, move it
+from `collector.s3.keyPrefix` to `collector.s3.sourcePrefix`; a legacy value in
+`sourcePrefix`, including through `--reuse-values`, fails the chart validator.
 Keep the existing S3 bucket or access point ARN and KMS configuration. Use the
 combined image pinned above for this cutover. Manual deployments with no
 `NULLIFY_S3_SOURCE_PREFIX` keep their old upload keys, including custom legacy
@@ -654,7 +675,7 @@ services change; the grant is a point-in-time set, not a wildcard for future kin
 Core Secrets are excluded by default. `--include-secrets` explicitly enables
 `grantSecretsRead` and Secret list access. `--exclude-configmaps` disables
 `grantConfigMapsRead` and omits ConfigMap rules; match the cluster's `collectConfigMaps`
-policy. These switches govern both charts' base and extra rules. Collector chart 0.7.0
+policy. These switches govern both charts' base and extra rules. Collector chart 0.8.0
 also sets `NULLIFY_COLLECT_SECRETS` and `NULLIFY_COLLECT_CONFIGMAPS` to those exact
 booleans so collection and RBAC agree. Existing
 `extraRules` values are replaced, so merge any required manual rules before use.
@@ -664,7 +685,7 @@ metadata-only responses. The generic inventory client requests partial objects;
 existing typed collection reads its configured full objects. Another client with
 the same identity can request complete objects.
 
-Use the file with collector chart 0.7.0 as shown in its README, or with the
+Use the file with collector chart 0.8.0 as shown in its README, or with the
 read-only chart 0.2.0 for managed scans. For a supplemental role alongside existing
 Terraform RBAC, use distinct object names and the existing managed-scan group:
 
@@ -708,7 +729,7 @@ uses resource rules for resource requests; the discovery URL prefixes do not gra
 resource `get`, `watch`, or write access. Resource API groups and names remain explicit.
 
 Release order: deploy the paired Nullify backend, publish and verify the
-`k8s-collector-3.49.0` image and its digest, then publish collector chart 0.7.0 and
+`k8s-collector-3.49.0` image and its digest, then publish collector chart 0.8.0 and
 read-only chart 0.2.0. Only then install the chart or apply the new Terraform image
 defaults. This source change does not publish an image or upgrade a customer cluster.
 Validate the next scan's per-resource outcomes; installed grants do not prove that
