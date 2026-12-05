@@ -30,6 +30,7 @@ collector:
   s3:
     bucket: "your-nullify-bucket"
     keyPrefix: "k8s-collector"
+    sourcePrefix: "k8s-collector-scoped/YOUR-SOURCE-ID/"
 
   # KMS configuration (from Nullify configure page)
   kms:
@@ -83,6 +84,7 @@ labels:
 #   s3:
 #     bucket: "your-nullify-bucket"
 #     keyPrefix: "k8s-collector"
+#     sourcePrefix: "k8s-collector-scoped/YOUR-SOURCE-ID/"
 #   kms:
 #     keyArn: "arn:aws:kms:us-east-1:123456789012:key/your-key-id"
 #   gke:
