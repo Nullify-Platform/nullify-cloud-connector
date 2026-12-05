@@ -7,6 +7,7 @@ on:
       - "manifests/**"
       - "scripts/publish-helm-repo.sh"
       - "scripts/test-helm-charts.sh"
+      - "scripts/test-k8s-collector-kind.sh"
       - "scripts/check-rbac-manifest.sh"
       - "scripts/test_routing_rbac.py"
       - "tests/helm/**"
@@ -18,6 +19,7 @@ on:
       - "manifests/**"
       - "scripts/publish-helm-repo.sh"
       - "scripts/test-helm-charts.sh"
+      - "scripts/test-k8s-collector-kind.sh"
       - "scripts/check-rbac-manifest.sh"
       - "scripts/test_routing_rbac.py"
       - "tests/helm/**"
@@ -131,6 +133,25 @@ jobs:
 
       - name: Raw manifest matches the chart's default render
         run: scripts/check-rbac-manifest.sh
+
+  # PR signal only, like rbac-manifest: a kind or registry flake here must not
+  # block publishing, so this job is not on release.needs.
+  collector-kind-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          install_only: true
+
+      - name: Install the collector chart in kind and check its S3 upload
+        run: scripts/test-k8s-collector-kind.sh helm-charts/nullify-k8s-collector
 
   release:
     needs: [charts, validate]
