@@ -294,8 +294,8 @@ credential references are retained. Collected declarations do not prove
 that a route is programmed or receiving traffic.
 
 Upgrading an existing collector requires both the new image and the updated
-ClusterRole. This chart requires collector 3.49.0 and its source-qualified upload protocol.
-
+ClusterRole. This chart requires collector 3.49.0. Set `collector.s3.sourcePrefix`
+to use the source-qualified upload layout.
 
 ## Source-qualified collector prefix cutover
 

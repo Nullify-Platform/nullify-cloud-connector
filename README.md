@@ -96,7 +96,8 @@ The current CloudFormation and Terraform collector paths require a source-qualif
 ### **Option 1: Install from Helm Repository (Recommended)**
 
 Install 0.8.0 after it is published and your tenant backend and upload grants are ready.
-For existing releases pinned to 0.6.1 or earlier, follow the
+For existing releases on 0.7.0 or earlier, or any release without
+`collector.s3.sourcePrefix`, follow the
 [source-qualified prefix cutover](#source-qualified-collector-prefix-cutover) first.
 
 ```bash
@@ -110,7 +111,7 @@ collector:
   clusterName: "your-cluster-name"     # Must match your actual EKS cluster name
   s3:
     bucket: "your-nullify-bucket"
-    sourcePrefix: "k8s-collector-scoped/YOUR-SOURCE-TENANT-ID/"  # Exact collectorUploadPrefix from Nullify
+    sourcePrefix: "k8s-collector-scoped/YOUR-SOURCE-ID/"  # Exact collectorUploadPrefix from Nullify
   kms:
     keyArn: "arn:aws:kms:us-west-2:123456789012:key/your-key-id"
 
@@ -428,7 +429,7 @@ serviceAccount:
 
 ### **Basic Configuration**
 
-These values apply to collector chart 0.6.2 and its legacy upload layout. Replace every placeholder with the deployment values from Nullify.
+These values apply to collector chart 0.8.0 and its source-qualified upload layout. Replace every placeholder with the deployment values from Nullify.
 
 ```yaml
 collector:
@@ -437,7 +438,7 @@ collector:
   clusterName: "your-cluster-name"   # Must match your actual EKS cluster name
   s3:
     bucket: "your-nullify-bucket"
-    sourcePrefix: "k8s-collector-scoped/YOUR-SOURCE-TENANT-ID/"
+    sourcePrefix: "k8s-collector-scoped/YOUR-SOURCE-ID/"
   kms:
     keyArn: "arn:aws:kms:us-west-2:123456789012:key/your-key-id"
   schedule: "0 2 * * *"              # Daily at 2 AM UTC
@@ -497,11 +498,11 @@ Collector releases up to 0.2.0 were tagged `vX.Y.Z`; only 0.2.0 of those is stil
 
 ### **Deployment Management**
 
-This command upgrades to the published 0.6.2 chart and keeps the legacy upload layout.
+This command upgrades to the chart version used by the quick start.
 
 ```bash
 # Upgrade to the version used by the quick start
-helm upgrade nullify-collector nullify/nullify-k8s-collector --version 0.6.2 \
+helm upgrade nullify-collector nullify/nullify-k8s-collector --version 0.8.0 \
   -f values-production.yaml \
   --namespace nullify
 
