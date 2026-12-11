@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# uninstall.sh — revoke the Nullify Azure Cloud Connector installed by install.sh.
-#
-# This is the az CLI counterpart to `terraform destroy`. If you used the
-# Terraform module, run `terraform destroy` instead.
-#
-# Usage: set the same scope variables you gave install.sh.
-#   export NULLIFY_CUSTOMER_NAME="acme"
-#   export NULLIFY_MANAGEMENT_GROUP_ID="acme-root"
-#   # or: export NULLIFY_SCOPE=subscriptions NULLIFY_SUBSCRIPTION_IDS="<guid>,<guid>"
-#   ./uninstall.sh
-#
-# It removes the connector's Reader role assignment at each scope, then
-# deletes the Entra application. Deleting the application also deletes its
-# service principal, federated credential and Microsoft Graph permission
-# grants. Running it again when nothing is left succeeds.
 
 set -euo pipefail
 
@@ -48,31 +33,44 @@ case "${SCOPE}" in
     ;;
 esac
 
-# --display-name matches by prefix, so "acme" would also match "acme-prod". Filter on the exact name.
-mapfile -t app_ids < <(az ad app list --filter "displayName eq '${DISPLAY_NAME//\'/\'\'}'" --query "[].appId" -o tsv)
-if [[ "${#app_ids[@]}" -eq 0 ]]; then
+ENTRA_TENANT_ID="$(az account show --query tenantId -o tsv)" || fail "az is not signed in. Run az login first."
+[[ -n "${ENTRA_TENANT_ID}" ]] || fail "az is not signed in. Run az login first."
+
+escaped_display_name=${DISPLAY_NAME//\'/\'\'}
+app_ids="$(az ad app list --filter "displayName eq '${escaped_display_name}'" --query "[].appId" -o tsv)"
+if [[ -z "${app_ids}" ]]; then
   echo "No Entra application is named ${DISPLAY_NAME}. Nothing to remove."
   exit 0
 fi
-if [[ "${#app_ids[@]}" -gt 1 ]]; then
+if [[ "${app_ids}" == *$'\n'* ]]; then
   fail "more than one Entra application is named ${DISPLAY_NAME}. Remove them in the Entra portal."
 fi
-APP_ID="${app_ids[0]}"
+APP_ID="${app_ids}"
+
+credential_id="$(az ad app federated-credential list --id "${APP_ID}" --query "[?name=='nullify-oidc'].id" -o tsv)"
+[[ -n "${credential_id}" ]] || fail "${APP_ID} has no nullify-oidc credential. Refusing to delete it."
+[[ "${NULLIFY_CONFIRM_UNINSTALL:-}" == "${APP_ID}" ]] || fail "Review application ${APP_ID} in tenant ${ENTRA_TENANT_ID}, then set NULLIFY_CONFIRM_UNINSTALL=${APP_ID} to delete it. For Terraform-managed applications, use terraform destroy."
 
 SP_OBJECT_ID="$(az ad sp list --filter "appId eq '${APP_ID}'" --query "[].id" -o tsv)"
+assignments=""
 if [[ -n "${SP_OBJECT_ID}" ]]; then
-  echo "==> Removing Reader role assignments"
+  [[ "${SP_OBJECT_ID}" != *$'\n'* ]] || fail "expected one service principal for ${APP_ID}."
   for scope in "${SCOPES[@]}"; do
-    mapfile -t assignments < <(az role assignment list --scope "${scope}" --role Reader --query "[?principalId=='${SP_OBJECT_ID}'].id" -o tsv)
-    for assignment in "${assignments[@]}"; do
-      az role assignment delete --ids "${assignment}" >/dev/null
-      echo "    ${assignment}"
-    done
+    scoped_assignments="$(az role assignment list --scope "${scope}" --role Reader --query "[?principalId=='${SP_OBJECT_ID}'].id" -o tsv)"
+    assignments+="${scoped_assignments}"$'\n'
   done
+
+  echo "==> Removing Reader role assignments at the supplied scopes"
+  while IFS= read -r assignment; do
+    [[ -n "${assignment}" ]] || continue
+    az role assignment delete --ids "${assignment}" >/dev/null
+    echo "    ${assignment}"
+  done <<<"${assignments}"
 fi
 
 echo "==> Deleting Entra application ${DISPLAY_NAME}"
 az ad app delete --id "${APP_ID}"
 
 echo
-echo "Nullify Azure integration uninstalled."
+echo "Nullify Azure integration uninstalled at the supplied scopes."
+echo "Reader assignments at any other scopes were not searched or removed. Remove those assignments separately."

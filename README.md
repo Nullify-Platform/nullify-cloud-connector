@@ -62,7 +62,9 @@ See [`gcp-integration-setup/terraform/README.md`](gcp-integration-setup/terrafor
 
 ### Azure quick start
 
-Without Terraform, open Azure Cloud Shell (Bash), set `NULLIFY_CUSTOMER_NAME`, `NULLIFY_OIDC_ISSUER_URL`, `NULLIFY_TENANT_ID` and `NULLIFY_MANAGEMENT_GROUP_ID` (or `NULLIFY_SCOPE=subscriptions` with `NULLIFY_SUBSCRIPTION_IDS`), and run `azure-integration-setup/scripts/install.sh`. It creates the same resources as the Terraform module and prints the Tenant ID and Client ID for the console. `uninstall.sh`, run with the same settings, removes them.
+Without Terraform, open Azure Cloud Shell (Bash), set `NULLIFY_CUSTOMER_NAME`, `NULLIFY_OIDC_ISSUER_URL`, `NULLIFY_TENANT_ID` and `NULLIFY_MANAGEMENT_GROUP_ID` (or `NULLIFY_SCOPE=subscriptions` with `NULLIFY_SUBSCRIPTION_IDS`), and run `azure-integration-setup/scripts/install.sh`. It provisions an Entra app, service principal, federated credential and Reader grants, and prints the Tenant ID and Client ID for the console.
+
+The installer requires Bash, `az` and `jq` and only adds grants: reducing the subscription list, changing scope, or disabling directory read does not revoke earlier access. `uninstall.sh` requires the application ID in `NULLIFY_CONFIRM_UNINSTALL` and removes Reader only at the supplied scopes before deleting the application. Supply every previously used scope or remove old assignments separately. See the [installer limits and uninstall steps](azure-integration-setup/terraform/README.md#installer-reruns-and-removal).
 
 With Terraform, open `azure-integration-setup/terraform`, copy `terraform.tfvars.example`, and fill in the tenant-specific values supplied by Nullify. Choose management-group or subscription scope, review `terraform plan`, then apply it. Paste `entra_tenant_id` and `application_client_id` into **Settings → Connectors → Azure** with Workload Identity Federation selected. Add and enable at least one subscription covered by the Terraform grant, including when the grant is at management-group scope. Select **Save changes**, then **Validate**.
 
@@ -382,18 +384,18 @@ nullify-cloud-connector/
 │       ├── cleanup.sh                    # Clean removal script
 │       └── setup-aws-integration.sh      # AWS setup automation
 │
-└── gcp-integration-setup/               # ☁️ GCP INFRASTRUCTURE
-    ├── 🔧 terraform/                     # Terraform Modules
-    │   ├── modules/
-    │   │   ├── nullify-gcp-integration/  # WIF pool, provider, SA, IAM bindings
-    │   │   └── nullify-gke-collector/    # Optional GCP service-account identity resources
-    │   ├── examples/                     # Example configurations
-    │   ├── terraform.tfvars.example      # Example configuration
-    │   └── README.md                     # GCP Terraform documentation
-    ├── 📚 docs/                          # GCP-specific documentation
-    │   └── permissions.md                # Required GCP permissions
-    └── 🔧 scripts/                       # Utility Scripts
-        └── uninstall.sh                  # Clean removal script
+├── gcp-integration-setup/               # ☁️ GCP INFRASTRUCTURE
+│   ├── 🔧 terraform/                     # Terraform Modules
+│   │   ├── modules/
+│   │   │   ├── nullify-gcp-integration/  # WIF pool, provider, SA, IAM bindings
+│   │   │   └── nullify-gke-collector/    # Optional GCP service-account identity resources
+│   │   ├── examples/                     # Example configurations
+│   │   ├── terraform.tfvars.example      # Example configuration
+│   │   └── README.md                     # GCP Terraform documentation
+│   ├── 📚 docs/                          # GCP-specific documentation
+│   │   └── permissions.md                # Required GCP permissions
+│   └── 🔧 scripts/                       # Utility Scripts
+│       └── uninstall.sh                  # Clean removal script
 │
 └── azure-integration-setup/             # ☁️ AZURE INFRASTRUCTURE
     ├── 🔧 terraform/                     # Terraform module and examples

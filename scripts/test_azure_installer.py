@@ -26,6 +26,9 @@ def opt(name):
 
 def save(out=None):
     state_path.write_text(json.dumps(state))
+    timeout_prefix = json.loads(os.environ.get("AZ_TIMEOUT_AFTER_CREATE", "[]"))
+    if timeout_prefix and args[:len(timeout_prefix)] == timeout_prefix:
+        sys.exit("request timed out after the resource was created")
     if out:
         print(out)
     sys.exit(0)
@@ -33,8 +36,19 @@ def save(out=None):
 def sp_of(app_id):
     return next((sp for sp in state["sps"] if sp["appId"] == app_id), None)
 
+failure = json.loads(os.environ.get("AZ_FAIL_PREFIX", "[]"))
+if failure and args[:len(failure)] == failure and (not os.environ.get("AZ_FAIL_SCOPE") or opt("--scope") == os.environ["AZ_FAIL_SCOPE"]):
+    once = os.environ.get("AZ_FAIL_ONCE")
+    if not once or not state.get("failed_once"):
+        state["failed_once"] = True
+        state_path.write_text(json.dumps(state))
+        sys.exit("Azure lookup rejected: token expired, permission denied or object not replicated")
+
 if args[:2] == ["account", "show"]:
-    save(os.environ.get("AZ_TENANT", ""))
+    if not os.environ.get("AZ_TENANT"):
+        state_path.write_text(json.dumps(state))
+        sys.exit("Please run az login")
+    save(os.environ["AZ_TENANT"])
 if args[:3] == ["ad", "app", "list"]:
     if opt("--display-name") is not None:
         matches = lambda name: name.startswith(opt("--display-name"))
@@ -44,6 +58,7 @@ if args[:3] == ["ad", "app", "list"]:
     save("\n".join(a["appId"] for a in state["apps"] if matches(a["displayName"])))
 if args[:3] == ["ad", "app", "create"]:
     app = {"appId": "app-%d" % (len(state["apps"]) + 1), "displayName": opt("--display-name"), "credentials": []}
+    app["signInAudience"] = opt("--sign-in-audience")
     state["apps"].append(app)
     save(app["appId"])
 if args[:3] == ["ad", "app", "delete"]:
@@ -63,6 +78,8 @@ if args[:3] == ["ad", "app", "federated-credential"] and args[3] in ("create", "
         sys.exit("Resource does not exist or one of its queried reference-property objects are not present.")
     app = next(a for a in state["apps"] if a["appId"] == opt("--id"))
     body = json.loads(pathlib.Path(opt("--parameters")[1:]).read_text())
+    if args[3] == "create" and any(c["name"] == body["name"] for c in app["credentials"]):
+        sys.exit("Conflict: credential already exists")
     if args[3] == "update":
         app["credentials"] = [c for c in app["credentials"] if c["id"] != opt("--federated-credential-id")]
     app["credentials"].append({"id": "cred-%s" % body["name"], **body})
@@ -72,6 +89,8 @@ if args[:3] == ["ad", "sp", "list"]:
     sp = sp_of(app_id)
     save(sp["id"] if sp else "")
 if args[:3] == ["ad", "sp", "create"]:
+    if sp_of(opt("--id")):
+        sys.exit("Conflict: service principal already exists")
     sp = {"id": "sp-" + opt("--id"), "appId": opt("--id")}
     state["sps"].append(sp)
     save(sp["id"])
@@ -92,6 +111,8 @@ if args[:3] == ["role", "assignment", "list"]:
 if args[:3] == ["role", "assignment", "create"]:
     if os.environ.get("REJECT_ROLE_CREATE"):
         sys.exit("role assignment rejected")
+    if any(r["principal"] == opt("--assignee-object-id") and r["scope"] == opt("--scope") and r["role"] == opt("--role") for r in state["roles"]):
+        sys.exit("RoleAssignmentExists")
     state["roles"].append({"id": "ra-%d" % len(state["roles"]), "principal": opt("--assignee-object-id"), "role": opt("--role"), "scope": opt("--scope"), "type": opt("--assignee-principal-type")})
     save()
 if args[:3] == ["role", "assignment", "delete"]:
@@ -103,6 +124,8 @@ if args[:1] == ["rest"]:
         role = opt("--query").split("'")[1]
         save("\n".join(g["id"] for g in state["grants"] if g["principalId"] == principal and g["appRoleId"] == role))
     body = json.loads(opt("--body"))
+    if any(g["principalId"] == body["principalId"] and g["appRoleId"] == body["appRoleId"] for g in state["grants"]):
+        sys.exit("Conflict: app role assignment already exists")
     state["grants"].append({"id": "grant-%d" % len(state["grants"]), **body})
     save()
 sys.exit("unsupported az call: " + repr(args))
@@ -147,6 +170,7 @@ class AzureInstaller(unittest.TestCase):
             AZ_STATE=str(self.state_path),
             AZ_TENANT="11111111-1111-1111-1111-111111111111",
             GRAPH_ROLES=json.dumps(GRAPH_ROLES),
+            NULLIFY_CONFIRM_UNINSTALL="app-1",
         )
         environment.update(settings)
         environment.update(extra)
@@ -177,6 +201,7 @@ class AzureInstaller(unittest.TestCase):
             [(role["role"], role["scope"], role["type"]) for role in state["roles"]],
         )
         self.assertEqual([], state["grants"])
+        self.assertEqual("AzureADMyOrg", state["apps"][0]["signInAudience"])
         self.assertIn("Tenant ID:  11111111-1111-1111-1111-111111111111", result.stdout)
         self.assertIn("Client ID:  " + app_id, result.stdout)
         self.assertIn("Workload Identity Federation", result.stdout)
@@ -299,14 +324,145 @@ class AzureInstaller(unittest.TestCase):
         )
         self.assertEqual(other_app, self.state["apps"][0])
 
-        removed = self.run_script("uninstall.sh", install_settings())
+        removed = self.run_script("uninstall.sh", install_settings(), NULLIFY_CONFIRM_UNINSTALL="app-2")
         self.assertEqual(0, removed.returncode, removed.stderr)
         self.assertEqual([other_app], self.state["apps"])
         self.assertEqual(other_roles, self.state["roles"])
 
+    def test_failed_delete_never_reports_success(self):
+        for prefix in (["role", "assignment", "delete"], ["ad", "app", "delete"]):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(0, self.run_script("install.sh", install_settings()).returncode)
+                result = self.run_script("uninstall.sh", install_settings(), AZ_FAIL_PREFIX=json.dumps(prefix))
+                self.assertNotEqual(0, result.returncode)
+                self.assertNotIn("uninstalled", result.stdout)
+                self.assertEqual(1, len(self.state["apps"]))
 
-class AzureInstallerMatchesModule(unittest.TestCase):
-    def test_installer_grants_what_the_terraform_module_grants(self):
+    def test_quoted_customer_name_is_an_exact_match(self):
+        settings = install_settings(NULLIFY_CUSTOMER_NAME="o'reilly")
+        self.assertEqual(0, self.run_script("install.sh", settings).returncode)
+        self.assertEqual(0, self.run_script("install.sh", settings).returncode)
+        self.assertEqual(1, len(self.state["apps"]))
+        self.assertEqual(0, self.run_script("uninstall.sh", settings).returncode)
+        self.assertEqual([], self.state["apps"])
+
+    def test_failed_app_lookup_never_creates_or_reports_nothing_to_remove(self):
+        for script in ("install.sh", "uninstall.sh"):
+            with self.subTest(script=script):
+                result = self.run_script(script, install_settings(), AZ_FAIL_PREFIX=json.dumps(["ad", "app", "list"]))
+                self.assertNotEqual(0, result.returncode)
+                self.assertNotIn("Nothing to remove", result.stdout)
+                self.assertEqual([], self.writes())
+
+    def test_uninstall_preflights_every_scope_before_deleting_anything(self):
+        settings = install_settings(NULLIFY_SCOPE="subscriptions", NULLIFY_SUBSCRIPTION_IDS=f"{SUBSCRIPTION_A},{SUBSCRIPTION_B}")
+        self.assertEqual(0, self.run_script("install.sh", settings).returncode)
+        before = self.state
+        writes = len(self.writes())
+        result = self.run_script("uninstall.sh", settings, AZ_FAIL_PREFIX=json.dumps(["role", "assignment", "list"]), AZ_FAIL_SCOPE=f"/subscriptions/{SUBSCRIPTION_B}")
+        self.assertNotEqual(0, result.returncode)
+        self.assertNotIn("uninstalled", result.stdout)
+        self.assertEqual(writes, len(self.writes()))
+        for key in ("apps", "sps", "roles", "grants"):
+            self.assertEqual(before[key], self.state[key])
+
+    def test_signed_out_uninstall_stops_before_writes(self):
+        self.assertEqual(0, self.run_script("install.sh", install_settings()).returncode)
+        writes = len(self.writes())
+        result = self.run_script("uninstall.sh", install_settings(), AZ_TENANT="")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("az login", result.stderr)
+        self.assertEqual(writes, len(self.writes()))
+
+    def test_uninstall_requires_confirmation_even_for_a_matching_credential(self):
+        self.assertEqual(0, self.run_script("install.sh", install_settings()).returncode)
+        writes = len(self.writes())
+        for confirmation in ("", "other-app"):
+            with self.subTest(confirmation=confirmation):
+                result = self.run_script("uninstall.sh", install_settings(), NULLIFY_CONFIRM_UNINSTALL=confirmation)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("NULLIFY_CONFIRM_UNINSTALL=app-1", result.stderr)
+                self.assertIn("terraform destroy", result.stderr)
+                self.assertEqual(writes, len(self.writes()))
+
+    def test_uninstall_refuses_an_unrelated_application(self):
+        self.assertEqual(0, self.run_script("install.sh", install_settings()).returncode)
+        state = self.state
+        state["apps"][0]["credentials"] = []
+        self.state_path.write_text(json.dumps(state))
+        writes = len(self.writes())
+        result = self.run_script("uninstall.sh", install_settings())
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("no nullify-oidc credential", result.stderr)
+        self.assertEqual(writes, len(self.writes()))
+
+    def test_failed_credential_lookup_keeps_the_application(self):
+        self.assertEqual(0, self.run_script("install.sh", install_settings()).returncode)
+        writes = len(self.writes())
+        result = self.run_script("uninstall.sh", install_settings(), AZ_FAIL_PREFIX=json.dumps(["ad", "app", "federated-credential", "list"]))
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual(writes, len(self.writes()))
+        self.assertEqual(1, len(self.state["apps"]))
+
+    def test_issuer_cannot_inject_credential_json_fields(self):
+        issuer = 'https://oidc.example.com/\\path\"comma,\"subject\":\"other\"'
+        result = self.run_script("install.sh", install_settings(NULLIFY_OIDC_ISSUER_URL=issuer))
+        self.assertEqual(0, result.returncode, result.stderr)
+        credential = self.state["apps"][0]["credentials"][0]
+        self.assertEqual(issuer, credential["issuer"])
+        self.assertEqual("nullify-tenant:GitHub-12345", credential["subject"])
+        self.assertEqual(["api://AzureADTokenExchange"], credential["audiences"])
+
+    def test_graph_replication_404_is_retried(self):
+        result = self.run_script("install.sh", install_settings(NULLIFY_ENABLE_DIRECTORY_READ="true"), AZ_FAIL_PREFIX=json.dumps(["rest", "--method", "GET"]), AZ_FAIL_ONCE="1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(2, len(self.state["grants"]))
+        self.assertIn("retrying Azure operation", result.stderr)
+
+    def test_create_timeout_rechecks_persisted_state_before_retrying(self):
+        for prefix in (["ad", "sp", "create"], ["ad", "app", "federated-credential", "create"], ["role", "assignment", "create"], ["rest", "--method", "POST"]):
+            with self.subTest(prefix=prefix):
+                self.state_path.write_text(json.dumps({"apps": [], "sps": [], "roles": [], "grants": [], "calls": []}))
+                result = self.run_script("install.sh", install_settings(NULLIFY_ENABLE_DIRECTORY_READ="true"), AZ_TIMEOUT_AFTER_CREATE=json.dumps(prefix))
+                self.assertEqual(0, result.returncode, result.stderr)
+                state = self.state
+                self.assertEqual(1, len(state["sps"]))
+                self.assertEqual(1, len(state["apps"][0]["credentials"]))
+                self.assertEqual(1, len(state["roles"]))
+                self.assertEqual(2, len(state["grants"]))
+
+    def test_persistent_read_failures_do_not_trigger_create(self):
+        for prefix, settings, forbidden in (
+            (["ad", "sp", "list"], install_settings(), ["ad", "sp", "create"]),
+            (["ad", "app", "federated-credential", "list"], install_settings(), ["ad", "app", "federated-credential", "create"]),
+            (["role", "assignment", "list"], install_settings(), ["role", "assignment", "create"]),
+            (["rest", "--method", "GET"], install_settings(NULLIFY_ENABLE_DIRECTORY_READ="true"), ["rest", "--method", "POST"]),
+        ):
+            with self.subTest(prefix=prefix):
+                self.state_path.write_text(json.dumps({"apps": [], "sps": [], "roles": [], "grants": [], "calls": []}))
+                result = self.run_script("install.sh", settings, AZ_FAIL_PREFIX=json.dumps(prefix))
+                self.assertNotEqual(0, result.returncode)
+                self.assertNotIn("installed successfully", result.stdout)
+                self.assertFalse(any(call[:len(forbidden)] == forbidden for call in self.state["calls"]))
+
+    def test_reduced_settings_leave_old_grants_and_print_a_warning(self):
+        settings = install_settings(NULLIFY_SCOPE="subscriptions", NULLIFY_SUBSCRIPTION_IDS=f"{SUBSCRIPTION_A},{SUBSCRIPTION_B}", NULLIFY_ENABLE_DIRECTORY_READ="true")
+        self.assertEqual(0, self.run_script("install.sh", settings).returncode)
+        before = self.state
+        reduced = dict(settings, NULLIFY_SUBSCRIPTION_IDS=SUBSCRIPTION_A, NULLIFY_ENABLE_DIRECTORY_READ="false")
+        result = self.run_script("install.sh", reduced)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(before["roles"], self.state["roles"])
+        self.assertEqual(before["grants"], self.state["grants"])
+        self.assertIn("only adds grants", result.stdout)
+        result = self.run_script("uninstall.sh", reduced)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([f"/subscriptions/{SUBSCRIPTION_B}"], [r["scope"] for r in self.state["roles"]])
+        self.assertIn("any other scopes were not searched or removed", result.stdout)
+
+
+class AzureInstallerModuleSourceGuard(unittest.TestCase):
+    def test_module_permission_constants_have_not_changed(self):
         main = (MODULE / "main.tf").read_text()
         graph = (MODULE / "graph.tf").read_text()
         install = (SCRIPTS / "install.sh").read_text()
