@@ -85,6 +85,27 @@ console under **Settings → Connectors → Azure**, set the auth mode to
 covered by the Terraform grant. This subscription step also applies to
 management-group grants. Select **Save changes**, then **Validate**.
 
+## Without Terraform: az CLI installer
+
+`../scripts/install.sh` creates the same resources with the az CLI. Run it in
+Azure Cloud Shell (Bash) or after `az login`, with the same installer-side
+permissions:
+
+```sh
+export NULLIFY_CUSTOMER_NAME="acme"
+export NULLIFY_OIDC_ISSUER_URL="<issuer from the Nullify console>"
+export NULLIFY_TENANT_ID="<raw tenant id from the Nullify console>"
+export NULLIFY_MANAGEMENT_GROUP_ID="<management group id>"
+# or: export NULLIFY_SCOPE=subscriptions NULLIFY_SUBSCRIPTION_IDS="<guid>,<guid>"
+# optional: export NULLIFY_ENABLE_DIRECTORY_READ=true
+./install.sh
+```
+
+It prints the Tenant ID and Client ID to paste into the console. Re-running it
+is safe. `../scripts/uninstall.sh` (same `NULLIFY_CUSTOMER_NAME`) removes the
+connector's Reader role assignments and deletes the application, which also
+deletes its service principal, federated credential and Graph grants.
+
 ## Required inputs
 
 | Input                     | Description                                                               |

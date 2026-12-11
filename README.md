@@ -13,7 +13,7 @@ This repository provides comprehensive infrastructure-as-code templates for inte
 - 🏗️ **CloudFormation Templates** - AWS infrastructure setup with IAM roles and policies
 - 🔧 **Terraform Modules** - Modular infrastructure-as-code for AWS and multi-cluster EKS integration
 - ☁️ **GCP Terraform** - Read-only GCP integration via Workload Identity Federation
-- **Azure Terraform** - Azure subscription or management-group Reader access via workload federation, with optional directory permissions
+- **Azure Terraform and az CLI installer** - Azure subscription or management-group Reader access via workload federation, with optional directory permissions
 - 🤖 **GitHub Actions** - Automated chart publishing and validation
 - 📚 **Documentation** - Comprehensive setup and security guides
 - ❌ **NO real sensitive data, bucket names, or account IDs**
@@ -62,7 +62,9 @@ See [`gcp-integration-setup/terraform/README.md`](gcp-integration-setup/terrafor
 
 ### Azure quick start
 
-Open `azure-integration-setup/terraform`, copy `terraform.tfvars.example`, and fill in the tenant-specific values supplied by Nullify. Choose management-group or subscription scope, review `terraform plan`, then apply it. Paste `entra_tenant_id` and `application_client_id` into **Settings → Connectors → Azure** with Workload Identity Federation selected. Add and enable at least one subscription covered by the Terraform grant, including when the grant is at management-group scope. Select **Save changes**, then **Validate**.
+Without Terraform, open Azure Cloud Shell (Bash), set `NULLIFY_CUSTOMER_NAME`, `NULLIFY_OIDC_ISSUER_URL`, `NULLIFY_TENANT_ID` and `NULLIFY_MANAGEMENT_GROUP_ID` (or `NULLIFY_SCOPE=subscriptions` with `NULLIFY_SUBSCRIPTION_IDS`), and run `azure-integration-setup/scripts/install.sh`. It creates the same resources as the Terraform module and prints the Tenant ID and Client ID for the console. `uninstall.sh` removes them.
+
+With Terraform, open `azure-integration-setup/terraform`, copy `terraform.tfvars.example`, and fill in the tenant-specific values supplied by Nullify. Choose management-group or subscription scope, review `terraform plan`, then apply it. Paste `entra_tenant_id` and `application_client_id` into **Settings → Connectors → Azure** with Workload Identity Federation selected. Add and enable at least one subscription covered by the Terraform grant, including when the grant is at management-group scope. Select **Save changes**, then **Validate**.
 
 Azure cloud access is separate from Entra sign-in, Azure DevOps, and Teams. The default module grants ARM Reader; optional directory permissions require separate administrator consent. See the [Azure module guide](azure-integration-setup/terraform/README.md).
 
@@ -391,6 +393,12 @@ nullify-cloud-connector/
     ├── 📚 docs/                          # GCP-specific documentation
     │   └── permissions.md                # Required GCP permissions
     └── 🔧 scripts/                       # Utility Scripts
+        └── uninstall.sh                  # Clean removal script
+│
+└── azure-integration-setup/             # ☁️ AZURE INFRASTRUCTURE
+    ├── 🔧 terraform/                     # Terraform module and examples
+    └── 🔧 scripts/                       # az CLI installer
+        ├── install.sh                    # Entra app, federated credential, Reader
         └── uninstall.sh                  # Clean removal script
 ```
 

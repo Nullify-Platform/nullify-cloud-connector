@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "azure-integration-setup/scripts"
+MODULE = ROOT / "azure-integration-setup/terraform/modules/nullify-azure-integration"
+SUBSCRIPTION_A = "00000000-0000-0000-0000-00000000000a"
+SUBSCRIPTION_B = "00000000-0000-0000-0000-00000000000b"
+GRAPH_ROLES = {"Directory.Read.All": "role-directory", "Policy.Read.All": "role-policy", "User.Read.All": "role-user"}
+
+AZ = r'''#!/usr/bin/env python3
+import json, os, pathlib, sys
+args = sys.argv[1:]
+state_path = pathlib.Path(os.environ["AZ_STATE"])
+state = json.loads(state_path.read_text())
+state["calls"].append(args)
+
+def opt(name):
+    return args[args.index(name) + 1] if name in args else None
+
+def save(out=None):
+    state_path.write_text(json.dumps(state))
+    if out:
+        print(out)
+    sys.exit(0)
+
+def sp_of(app_id):
+    return next((sp for sp in state["sps"] if sp["appId"] == app_id), None)
+
+if args[:2] == ["account", "show"]:
+    save(os.environ.get("AZ_TENANT", ""))
+if args[:3] == ["ad", "app", "list"]:
+    save("\n".join(a["appId"] for a in state["apps"] if a["displayName"] == opt("--display-name")))
+if args[:3] == ["ad", "app", "create"]:
+    app = {"appId": "app-%d" % (len(state["apps"]) + 1), "displayName": opt("--display-name"), "credentials": []}
+    state["apps"].append(app)
+    save(app["appId"])
+if args[:3] == ["ad", "app", "delete"]:
+    app_id = opt("--id")
+    sp = sp_of(app_id)
+    state["apps"] = [a for a in state["apps"] if a["appId"] != app_id]
+    state["sps"] = [s for s in state["sps"] if s["appId"] != app_id]
+    if sp:
+        state["grants"] = [g for g in state["grants"] if g["principalId"] != sp["id"]]
+    save()
+if args[:4] == ["ad", "app", "federated-credential", "list"]:
+    app = next(a for a in state["apps"] if a["appId"] == opt("--id"))
+    save("\n".join(c["id"] for c in app["credentials"] if c["name"] == "nullify-oidc"))
+if args[:3] == ["ad", "app", "federated-credential"] and args[3] in ("create", "update"):
+    app = next(a for a in state["apps"] if a["appId"] == opt("--id"))
+    body = json.loads(pathlib.Path(opt("--parameters")[1:]).read_text())
+    if args[3] == "update":
+        app["credentials"] = [c for c in app["credentials"] if c["id"] != opt("--federated-credential-id")]
+    app["credentials"].append({"id": "cred-%s" % body["name"], **body})
+    save()
+if args[:3] == ["ad", "sp", "list"]:
+    app_id = opt("--filter").split("'")[1]
+    sp = sp_of(app_id)
+    save(sp["id"] if sp else "")
+if args[:3] == ["ad", "sp", "create"]:
+    sp = {"id": "sp-" + opt("--id"), "appId": opt("--id")}
+    state["sps"].append(sp)
+    save(sp["id"])
+if args[:3] == ["ad", "sp", "show"] and opt("--id") == "00000003-0000-0000-c000-000000000000":
+    query = opt("--query")
+    if query == "id":
+        save("msgraph-sp")
+    value = query.split("'")[1]
+    save(json.loads(os.environ["GRAPH_ROLES"]).get(value, ""))
+if args[:3] == ["role", "assignment", "list"]:
+    found = [r for r in state["roles"] if r["principal"] == opt("--assignee") and ("--all" in args or (r["scope"] == opt("--scope") and r["role"] == opt("--role")))]
+    if "--all" in args:
+        found = [r for r in found if r["role"] == "Reader"]
+    save("\n".join(r["id"] for r in found))
+if args[:3] == ["role", "assignment", "create"]:
+    if os.environ.get("REJECT_ROLE_CREATE"):
+        sys.exit("role assignment rejected")
+    state["roles"].append({"id": "ra-%d" % len(state["roles"]), "principal": opt("--assignee-object-id"), "role": opt("--role"), "scope": opt("--scope"), "type": opt("--assignee-principal-type")})
+    save()
+if args[:3] == ["role", "assignment", "delete"]:
+    state["roles"] = [r for r in state["roles"] if r["id"] != opt("--ids")]
+    save()
+if args[:1] == ["rest"]:
+    principal = opt("--uri").split("/servicePrincipals/")[1].split("/")[0]
+    if opt("--method") == "GET":
+        role = opt("--query").split("'")[1]
+        save("\n".join(g["id"] for g in state["grants"] if g["principalId"] == principal and g["appRoleId"] == role))
+    body = json.loads(opt("--body"))
+    state["grants"].append({"id": "grant-%d" % len(state["grants"]), **body})
+    save()
+sys.exit("unsupported az call: " + repr(args))
+'''
+
+
+def install_settings(**overrides):
+    settings = {
+        "NULLIFY_CUSTOMER_NAME": "acme",
+        "NULLIFY_OIDC_ISSUER_URL": "https://oidc.example.com",
+        "NULLIFY_TENANT_ID": "GitHub-12345",
+        "NULLIFY_MANAGEMENT_GROUP_ID": "acme-root",
+    }
+    settings.update(overrides)
+    return {key: value for key, value in settings.items() if value is not None}
+
+
+class AzureInstaller(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        binary = self.directory / "az"
+        binary.write_text(AZ)
+        binary.chmod(0o755)
+        self.state_path = self.directory / "state.json"
+        self.state_path.write_text(json.dumps({"apps": [], "sps": [], "roles": [], "grants": [], "calls": []}))
+
+    @property
+    def state(self):
+        return json.loads(self.state_path.read_text())
+
+    def run_script(self, name, settings, **extra):
+        environment = {
+            key: value for key, value in os.environ.items() if not key.startswith("NULLIFY_")
+        }
+        environment.update(
+            PATH=str(self.directory) + os.pathsep + os.environ["PATH"],
+            AZ_STATE=str(self.state_path),
+            AZ_TENANT="11111111-1111-1111-1111-111111111111",
+            GRAPH_ROLES=json.dumps(GRAPH_ROLES),
+        )
+        environment.update(settings)
+        environment.update(extra)
+        return subprocess.run(
+            ["bash", str(SCRIPTS / name)], env=environment, text=True, capture_output=True, timeout=30, check=False,
+        )
+
+    def writes(self):
+        mutating = {"create", "update", "delete"}
+        return [call for call in self.state["calls"] if mutating & set(call[:4]) or (call[:1] == ["rest"] and "POST" in call)]
+
+    def test_management_group_install_matches_terraform_module(self):
+        result = self.run_script("install.sh", install_settings())
+        self.assertEqual(0, result.returncode, result.stderr)
+
+        state = self.state
+        self.assertEqual(["nullify-cloud-connector-acme"], [app["displayName"] for app in state["apps"]])
+        app_id = state["apps"][0]["appId"]
+        self.assertEqual([{"id": "sp-" + app_id, "appId": app_id}], state["sps"])
+        credential = state["apps"][0]["credentials"]
+        self.assertEqual(1, len(credential))
+        self.assertEqual("nullify-oidc", credential[0]["name"])
+        self.assertEqual("https://oidc.example.com", credential[0]["issuer"])
+        self.assertEqual("nullify-tenant:GitHub-12345", credential[0]["subject"])
+        self.assertEqual(["api://AzureADTokenExchange"], credential[0]["audiences"])
+        self.assertEqual(
+            [("Reader", "/providers/Microsoft.Management/managementGroups/acme-root", "ServicePrincipal")],
+            [(role["role"], role["scope"], role["type"]) for role in state["roles"]],
+        )
+        self.assertEqual([], state["grants"])
+        self.assertIn("Tenant ID:  11111111-1111-1111-1111-111111111111", result.stdout)
+        self.assertIn("Client ID:  " + app_id, result.stdout)
+        self.assertIn("Workload Identity Federation", result.stdout)
+
+    def test_subscription_scope_grants_reader_on_each_subscription(self):
+        settings = install_settings(
+            NULLIFY_MANAGEMENT_GROUP_ID=None, NULLIFY_SCOPE="subscriptions",
+            NULLIFY_SUBSCRIPTION_IDS=f"{SUBSCRIPTION_A}, {SUBSCRIPTION_B}",
+        )
+        result = self.run_script("install.sh", settings)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(
+            {f"/subscriptions/{SUBSCRIPTION_A}", f"/subscriptions/{SUBSCRIPTION_B}"},
+            {role["scope"] for role in self.state["roles"]},
+        )
+        self.assertEqual({"Reader"}, {role["role"] for role in self.state["roles"]})
+
+    def test_directory_read_grants_only_the_module_graph_permissions(self):
+        result = self.run_script("install.sh", install_settings(NULLIFY_ENABLE_DIRECTORY_READ="true"))
+        self.assertEqual(0, result.returncode, result.stderr)
+        sp_id = self.state["sps"][0]["id"]
+        self.assertEqual(
+            [(sp_id, "msgraph-sp", "role-directory"), (sp_id, "msgraph-sp", "role-policy")],
+            sorted((grant["principalId"], grant["resourceId"], grant["appRoleId"]) for grant in self.state["grants"]),
+        )
+
+    def test_rerun_creates_nothing_new_and_repairs_the_credential(self):
+        settings = install_settings(NULLIFY_ENABLE_DIRECTORY_READ="true")
+        self.assertEqual(0, self.run_script("install.sh", settings).returncode)
+        first = self.state
+        first_writes = len(self.writes())
+
+        result = self.run_script("install.sh", dict(settings, NULLIFY_OIDC_ISSUER_URL="https://oidc2.example.com"))
+        self.assertEqual(0, result.returncode, result.stderr)
+        second = self.state
+        self.assertEqual(len(first["apps"]), len(second["apps"]))
+        self.assertEqual(first["sps"], second["sps"])
+        self.assertEqual(first["roles"], second["roles"])
+        self.assertEqual(first["grants"], second["grants"])
+        self.assertEqual(["https://oidc2.example.com"], [c["issuer"] for c in second["apps"][0]["credentials"]])
+        new_writes = self.writes()[first_writes:]
+        self.assertEqual([["ad", "app", "federated-credential", "update"]], [call[:4] for call in new_writes])
+
+    def test_invalid_input_fails_before_any_az_call(self):
+        cases = {
+            "short customer": install_settings(NULLIFY_CUSTOMER_NAME="a"),
+            "http issuer": install_settings(NULLIFY_OIDC_ISSUER_URL="http://oidc.example.com"),
+            "trailing slash": install_settings(NULLIFY_OIDC_ISSUER_URL="https://oidc.example.com/"),
+            "prefixed tenant": install_settings(NULLIFY_TENANT_ID="nullify-tenant:GitHub-12345"),
+            "missing management group": install_settings(NULLIFY_MANAGEMENT_GROUP_ID=None),
+            "missing subscriptions": install_settings(NULLIFY_SCOPE="subscriptions"),
+            "bad subscription": install_settings(NULLIFY_SCOPE="subscriptions", NULLIFY_SUBSCRIPTION_IDS="not-a-guid"),
+            "unknown scope": install_settings(NULLIFY_SCOPE="tenant"),
+            "bad directory flag": install_settings(NULLIFY_ENABLE_DIRECTORY_READ="yes"),
+            "missing tenant": install_settings(NULLIFY_TENANT_ID=None),
+        }
+        for name, settings in cases.items():
+            with self.subTest(name):
+                result = self.run_script("install.sh", settings)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual([], self.state["calls"])
+
+    def test_signed_out_az_stops_before_writes(self):
+        result = self.run_script("install.sh", install_settings(), AZ_TENANT="")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("az login", result.stderr)
+        self.assertEqual([], self.writes())
+
+    def test_failed_role_assignment_fails_the_install(self):
+        result = self.run_script("install.sh", install_settings(), REJECT_ROLE_CREATE="1")
+        self.assertNotEqual(0, result.returncode)
+        self.assertNotIn("installed successfully", result.stdout)
+
+    def test_uninstall_removes_install_and_is_repeatable(self):
+        settings = install_settings(
+            NULLIFY_MANAGEMENT_GROUP_ID=None, NULLIFY_SCOPE="subscriptions",
+            NULLIFY_SUBSCRIPTION_IDS=SUBSCRIPTION_A, NULLIFY_ENABLE_DIRECTORY_READ="true",
+        )
+        self.assertEqual(0, self.run_script("install.sh", settings).returncode)
+
+        removed = self.run_script("uninstall.sh", {"NULLIFY_CUSTOMER_NAME": "acme"})
+        self.assertEqual(0, removed.returncode, removed.stderr)
+        state = self.state
+        self.assertEqual(([], [], [], []), (state["apps"], state["sps"], state["roles"], state["grants"]))
+
+        again = self.run_script("uninstall.sh", {"NULLIFY_CUSTOMER_NAME": "acme"})
+        self.assertEqual(0, again.returncode, again.stderr)
+        self.assertIn("Nothing to remove", again.stdout)
+
+
+class AzureInstallerMatchesModule(unittest.TestCase):
+    def test_installer_grants_what_the_terraform_module_grants(self):
+        main = (MODULE / "main.tf").read_text()
+        graph = (MODULE / "graph.tf").read_text()
+        install = (SCRIPTS / "install.sh").read_text()
+
+        self.assertEqual({"Reader"}, set(re.findall(r'role_definition_name\s*=\s*"([^"]+)"', main)))
+        self.assertIn('federated_subject = "nullify-tenant:${var.nullify_tenant_id}"', main)
+        self.assertIn('display_name   = "nullify-oidc"', main)
+        self.assertIn('audiences = ["api://AzureADTokenExchange"]', main)
+        self.assertIn('"/providers/Microsoft.Management/managementGroups/${var.management_group_id}"', main)
+        self.assertIn('"/subscriptions/${each.value}"', main)
+        self.assertEqual(
+            {"Directory.Read.All", "Policy.Read.All"},
+            set(re.findall(r'app_role_ids\["([^"]+)"\]', graph)),
+        )
+        self.assertIn("for permission in Directory.Read.All Policy.Read.All; do", install)
+
+
+if __name__ == "__main__":
+    unittest.main()

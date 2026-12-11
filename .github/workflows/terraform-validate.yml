@@ -168,6 +168,11 @@ jobs:
           sudo apt-get install -y shellcheck >/dev/null
           shellcheck gcp-integration-setup/scripts/install.sh
           shellcheck gcp-integration-setup/scripts/uninstall.sh
+          shellcheck azure-integration-setup/scripts/install.sh
+          shellcheck azure-integration-setup/scripts/uninstall.sh
 
       - name: Exercise GCP installer with synthetic gcloud responses
         run: python3 -B scripts/test_gcp_installer.py
+
+      - name: Exercise Azure installer with synthetic az responses
+        run: python3 -B scripts/test_azure_installer.py
