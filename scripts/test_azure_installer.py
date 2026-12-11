@@ -15,7 +15,7 @@ SUBSCRIPTION_B = "00000000-0000-0000-0000-00000000000b"
 GRAPH_ROLES = {"Directory.Read.All": "role-directory", "Policy.Read.All": "role-policy", "User.Read.All": "role-user"}
 
 AZ = r'''#!/usr/bin/env python3
-import json, os, pathlib, sys
+import json, os, pathlib, re, sys
 args = sys.argv[1:]
 state_path = pathlib.Path(os.environ["AZ_STATE"])
 state = json.loads(state_path.read_text())
@@ -36,7 +36,12 @@ def sp_of(app_id):
 if args[:2] == ["account", "show"]:
     save(os.environ.get("AZ_TENANT", ""))
 if args[:3] == ["ad", "app", "list"]:
-    save("\n".join(a["appId"] for a in state["apps"] if a["displayName"] == opt("--display-name")))
+    if opt("--display-name") is not None:
+        matches = lambda name: name.startswith(opt("--display-name"))
+    else:
+        exact = re.fullmatch(r"displayName eq '((?:[^']|'')*)'", opt("--filter")).group(1).replace("''", "'")
+        matches = lambda name: name == exact
+    save("\n".join(a["appId"] for a in state["apps"] if matches(a["displayName"])))
 if args[:3] == ["ad", "app", "create"]:
     app = {"appId": "app-%d" % (len(state["apps"]) + 1), "displayName": opt("--display-name"), "credentials": []}
     state["apps"].append(app)
@@ -53,6 +58,9 @@ if args[:4] == ["ad", "app", "federated-credential", "list"]:
     app = next(a for a in state["apps"] if a["appId"] == opt("--id"))
     save("\n".join(c["id"] for c in app["credentials"] if c["name"] == "nullify-oidc"))
 if args[:3] == ["ad", "app", "federated-credential"] and args[3] in ("create", "update"):
+    if os.environ.get("REPLICATION_404") and not any(call[:4] == args[:4] for call in state["calls"][:-1]):
+        state_path.write_text(json.dumps(state))
+        sys.exit("Resource does not exist or one of its queried reference-property objects are not present.")
     app = next(a for a in state["apps"] if a["appId"] == opt("--id"))
     body = json.loads(pathlib.Path(opt("--parameters")[1:]).read_text())
     if args[3] == "update":
@@ -74,9 +82,12 @@ if args[:3] == ["ad", "sp", "show"] and opt("--id") == "00000003-0000-0000-c000-
     value = query.split("'")[1]
     save(json.loads(os.environ["GRAPH_ROLES"]).get(value, ""))
 if args[:3] == ["role", "assignment", "list"]:
-    found = [r for r in state["roles"] if r["principal"] == opt("--assignee") and ("--all" in args or (r["scope"] == opt("--scope") and r["role"] == opt("--role")))]
-    if "--all" in args:
-        found = [r for r in found if r["role"] == "Reader"]
+    if "--all" in args or opt("--scope") is None:
+        sys.exit("role assignment list without --scope only searches the current subscription")
+    if "--assignee" in args:
+        sys.exit("--assignee resolves the principal in Graph, which fails before a new service principal replicates")
+    principal = re.fullmatch(r"\[\?principalId=='([^']*)'\]\.id", opt("--query")).group(1)
+    found = [r for r in state["roles"] if r["principal"] == principal and r["scope"] == opt("--scope") and r["role"] == opt("--role")]
     save("\n".join(r["id"] for r in found))
 if args[:3] == ["role", "assignment", "create"]:
     if os.environ.get("REJECT_ROLE_CREATE"):
@@ -117,6 +128,9 @@ class AzureInstaller(unittest.TestCase):
         binary = self.directory / "az"
         binary.write_text(AZ)
         binary.chmod(0o755)
+        sleeper = self.directory / "sleep"
+        sleeper.write_text("#!/bin/sh\nexit 0\n")
+        sleeper.chmod(0o755)
         self.state_path = self.directory / "state.json"
         self.state_path.write_text(json.dumps({"apps": [], "sps": [], "roles": [], "grants": [], "calls": []}))
 
@@ -225,6 +239,13 @@ class AzureInstaller(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode)
                 self.assertEqual([], self.state["calls"])
 
+    def test_new_application_replication_delay_is_retried(self):
+        result = self.run_script("install.sh", install_settings(), REPLICATION_404="1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        creates = [call for call in self.state["calls"] if call[:4] == ["ad", "app", "federated-credential", "create"]]
+        self.assertEqual(2, len(creates))
+        self.assertEqual(1, len(self.state["apps"][0]["credentials"]))
+
     def test_signed_out_az_stops_before_writes(self):
         result = self.run_script("install.sh", install_settings(), AZ_TENANT="")
         self.assertNotEqual(0, result.returncode)
@@ -239,18 +260,49 @@ class AzureInstaller(unittest.TestCase):
     def test_uninstall_removes_install_and_is_repeatable(self):
         settings = install_settings(
             NULLIFY_MANAGEMENT_GROUP_ID=None, NULLIFY_SCOPE="subscriptions",
-            NULLIFY_SUBSCRIPTION_IDS=SUBSCRIPTION_A, NULLIFY_ENABLE_DIRECTORY_READ="true",
+            NULLIFY_SUBSCRIPTION_IDS=f"{SUBSCRIPTION_A},{SUBSCRIPTION_B}", NULLIFY_ENABLE_DIRECTORY_READ="true",
         )
         self.assertEqual(0, self.run_script("install.sh", settings).returncode)
 
-        removed = self.run_script("uninstall.sh", {"NULLIFY_CUSTOMER_NAME": "acme"})
+        removed = self.run_script("uninstall.sh", settings)
         self.assertEqual(0, removed.returncode, removed.stderr)
         state = self.state
         self.assertEqual(([], [], [], []), (state["apps"], state["sps"], state["roles"], state["grants"]))
 
-        again = self.run_script("uninstall.sh", {"NULLIFY_CUSTOMER_NAME": "acme"})
+        again = self.run_script("uninstall.sh", settings)
         self.assertEqual(0, again.returncode, again.stderr)
         self.assertIn("Nothing to remove", again.stdout)
+
+    def test_uninstall_removes_management_group_assignment(self):
+        self.assertEqual(0, self.run_script("install.sh", install_settings()).returncode)
+
+        removed = self.run_script("uninstall.sh", install_settings())
+        self.assertEqual(0, removed.returncode, removed.stderr)
+        self.assertEqual(([], []), (self.state["apps"], self.state["roles"]))
+
+    def test_uninstall_without_scope_fails_before_any_az_call(self):
+        result = self.run_script("uninstall.sh", {"NULLIFY_CUSTOMER_NAME": "acme"})
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual([], self.state["calls"])
+
+    def test_install_and_uninstall_ignore_an_app_whose_name_only_starts_the_same(self):
+        other = install_settings(NULLIFY_CUSTOMER_NAME="acme-prod", NULLIFY_TENANT_ID="GitHub-99999")
+        self.assertEqual(0, self.run_script("install.sh", other).returncode)
+        other_app = self.state["apps"][0]
+        other_roles = self.state["roles"]
+
+        installed = self.run_script("install.sh", install_settings())
+        self.assertEqual(0, installed.returncode, installed.stderr)
+        self.assertEqual(
+            ["nullify-cloud-connector-acme-prod", "nullify-cloud-connector-acme"],
+            [app["displayName"] for app in self.state["apps"]],
+        )
+        self.assertEqual(other_app, self.state["apps"][0])
+
+        removed = self.run_script("uninstall.sh", install_settings())
+        self.assertEqual(0, removed.returncode, removed.stderr)
+        self.assertEqual([other_app], self.state["apps"])
+        self.assertEqual(other_roles, self.state["roles"])
 
 
 class AzureInstallerMatchesModule(unittest.TestCase):

@@ -39,6 +39,21 @@ fail() {
   exit 1
 }
 
+# New Entra objects take a few seconds to replicate; early writes can return 404.
+retry() {
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    if "$@"; then
+      return 0
+    fi
+    if [[ "${attempt}" -lt 5 ]]; then
+      echo "    waiting for Entra replication (attempt ${attempt}/5)..." >&2
+      sleep 10
+    fi
+  done
+  return 1
+}
+
 : "${NULLIFY_CUSTOMER_NAME:?NULLIFY_CUSTOMER_NAME is required (2-30 characters)}"
 : "${NULLIFY_OIDC_ISSUER_URL:?NULLIFY_OIDC_ISSUER_URL is required (e.g. https://gcp.nullify.ai)}"
 : "${NULLIFY_TENANT_ID:?NULLIFY_TENANT_ID is required (copy the raw value from the Nullify console)}"
@@ -89,7 +104,8 @@ ENTRA_TENANT_ID="$(az account show --query tenantId -o tsv)"
 [[ -n "${ENTRA_TENANT_ID}" ]] || fail "az is not signed in. Run az login first."
 
 echo "==> Creating Entra application ${DISPLAY_NAME}"
-mapfile -t app_ids < <(az ad app list --display-name "${DISPLAY_NAME}" --query "[].appId" -o tsv)
+# --display-name matches by prefix, so "acme" would also match "acme-prod". Filter on the exact name.
+mapfile -t app_ids < <(az ad app list --filter "displayName eq '${DISPLAY_NAME//\'/\'\'}'" --query "[].appId" -o tsv)
 case "${#app_ids[@]}" in
   0) APP_ID="$(az ad app create --display-name "${DISPLAY_NAME}" --sign-in-audience AzureADMyOrg --query appId -o tsv)" ;;
   1) APP_ID="${app_ids[0]}" ;;
@@ -99,7 +115,7 @@ esac
 echo "==> Creating service principal"
 SP_OBJECT_ID="$(az ad sp list --filter "appId eq '${APP_ID}'" --query "[].id" -o tsv)"
 if [[ -z "${SP_OBJECT_ID}" ]]; then
-  SP_OBJECT_ID="$(az ad sp create --id "${APP_ID}" --query id -o tsv)"
+  SP_OBJECT_ID="$(retry az ad sp create --id "${APP_ID}" --query id -o tsv)"
 fi
 
 echo "==> Creating federated identity credential ${CREDENTIAL_NAME}"
@@ -114,18 +130,18 @@ cat >"${credential}" <<EOF
   "audiences": ["api://AzureADTokenExchange"]
 }
 EOF
-existing_credential="$(az ad app federated-credential list --id "${APP_ID}" --query "[?name=='${CREDENTIAL_NAME}'].id" -o tsv)"
+existing_credential="$(retry az ad app federated-credential list --id "${APP_ID}" --query "[?name=='${CREDENTIAL_NAME}'].id" -o tsv)"
 if [[ -n "${existing_credential}" ]]; then
-  az ad app federated-credential update --id "${APP_ID}" --federated-credential-id "${existing_credential}" --parameters "@${credential}" >/dev/null
+  retry az ad app federated-credential update --id "${APP_ID}" --federated-credential-id "${existing_credential}" --parameters "@${credential}" >/dev/null
 else
-  az ad app federated-credential create --id "${APP_ID}" --parameters "@${credential}" >/dev/null
+  retry az ad app federated-credential create --id "${APP_ID}" --parameters "@${credential}" >/dev/null
 fi
 
 echo "==> Granting the built-in Reader role"
 for scope in "${SCOPES[@]}"; do
-  assigned="$(az role assignment list --assignee "${SP_OBJECT_ID}" --role Reader --scope "${scope}" --query "[].id" -o tsv)"
+  assigned="$(az role assignment list --scope "${scope}" --role Reader --query "[?principalId=='${SP_OBJECT_ID}'].id" -o tsv)"
   if [[ -z "${assigned}" ]]; then
-    az role assignment create \
+    retry az role assignment create \
       --assignee-object-id "${SP_OBJECT_ID}" \
       --assignee-principal-type ServicePrincipal \
       --role Reader \
@@ -142,7 +158,7 @@ if [[ "${ENABLE_DIRECTORY_READ}" == "true" ]]; then
     [[ -n "${role_id}" ]] || fail "Microsoft Graph has no application role ${permission}."
     granted="$(az rest --method GET --uri "${GRAPH}/servicePrincipals/${SP_OBJECT_ID}/appRoleAssignments" --query "value[?appRoleId=='${role_id}'].id" -o tsv)"
     if [[ -z "${granted}" ]]; then
-      az rest --method POST \
+      retry az rest --method POST \
         --uri "${GRAPH}/servicePrincipals/${SP_OBJECT_ID}/appRoleAssignments" \
         --headers "Content-Type=application/json" \
         --body "{\"principalId\":\"${SP_OBJECT_ID}\",\"resourceId\":\"${MSGRAPH_SP_ID}\",\"appRoleId\":\"${role_id}\"}" >/dev/null
@@ -160,4 +176,4 @@ echo "  Tenant ID:  ${ENTRA_TENANT_ID}"
 echo "  Client ID:  ${APP_ID}"
 echo
 echo "Set the auth mode to Workload Identity Federation. In Subscriptions, add and enable at least one subscription covered by this grant, including for management-group scope. Select Save changes, then Validate."
-echo "To revoke access, run uninstall.sh with the same NULLIFY_CUSTOMER_NAME and NULLIFY_APPLICATION_NAME."
+echo "To revoke access, run uninstall.sh with the same NULLIFY_ settings you used here."
