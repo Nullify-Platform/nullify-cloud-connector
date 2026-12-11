@@ -85,6 +85,64 @@ console under **Settings → Connectors → Azure**, set the auth mode to
 covered by the Terraform grant. This subscription step also applies to
 management-group grants. Select **Save changes**, then **Validate**.
 
+## Without Terraform: az CLI installer
+
+`../scripts/install.sh` provisions the application, service principal, federated
+credential and Reader grants with the az CLI. It requires Bash (3.2 or later),
+`az` and `jq`, all available in Azure Cloud Shell. After `az login`, use the
+same installer-side permissions:
+
+```sh
+cd azure-integration-setup/scripts
+export NULLIFY_CUSTOMER_NAME="acme"
+export NULLIFY_OIDC_ISSUER_URL="<issuer from the Nullify console>"
+export NULLIFY_TENANT_ID="<raw tenant id from the Nullify console>"
+export NULLIFY_MANAGEMENT_GROUP_ID="<management group id>"
+# or: export NULLIFY_SCOPE=subscriptions NULLIFY_SUBSCRIPTION_IDS="<guid>,<guid>"
+# optional: export NULLIFY_ENABLE_DIRECTORY_READ=true
+./install.sh
+```
+
+It prints the Tenant ID and Client ID to paste into the console.
+`NULLIFY_APPLICATION_NAME` defaults to `nullify-cloud-connector`; the application
+display name is `<application name>-<customer name>`. Use the same names for
+installation and removal.
+
+### Installer reruns and removal
+
+The installer reuses existing resources when run with the same settings and
+updates the federated credential when its issuer changes. It only adds grants;
+it does not reconcile desired state like Terraform. Removing subscriptions,
+switching between management-group and subscription scope, or setting
+`NULLIFY_ENABLE_DIRECTORY_READ=false` leaves previous Reader and Graph grants
+in place. To reduce access, remove those grants explicitly, or uninstall using
+every previously granted scope and then reinstall with the reduced settings.
+Keep a record of all granted scopes. Do not mix this installer with Terraform
+management of the same application.
+
+To uninstall, set the original customer/application name and all original
+scope settings. Review the application and tenant shown by the script, then
+confirm its deletion with its Client ID:
+
+```sh
+export NULLIFY_CONFIRM_UNINSTALL="<application Client ID from install.sh>"
+./uninstall.sh
+```
+
+The uninstaller requires a `nullify-oidc` credential and explicit application-ID
+confirmation before any deletion. These checks do not prove the application
+was created by this script: Terraform uses the same credential name. For an
+application managed by Terraform, use `terraform destroy` instead.
+
+Uninstall removes Reader assignments only at the supplied scopes, then deletes
+the application, service principal, federated credential and Graph grants. It
+does not discover Reader assignments elsewhere in the tenant. Include every
+previously granted subscription; remove any old management-group assignment
+separately before uninstalling with subscription scope (or vice versa).
+Unlisted assignments can remain as orphaned assignments after the principal
+is deleted. A lookup or deletion failure exits nonzero and does not report
+successful removal. Rerunning after successful removal exits zero.
+
 ## Required inputs
 
 | Input                     | Description                                                               |
