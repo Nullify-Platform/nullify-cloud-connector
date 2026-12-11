@@ -62,7 +62,7 @@ See [`gcp-integration-setup/terraform/README.md`](gcp-integration-setup/terrafor
 
 ### Azure quick start
 
-Without Terraform, open Azure Cloud Shell (Bash), set `NULLIFY_CUSTOMER_NAME`, `NULLIFY_OIDC_ISSUER_URL`, `NULLIFY_TENANT_ID` and `NULLIFY_MANAGEMENT_GROUP_ID` (or `NULLIFY_SCOPE=subscriptions` with `NULLIFY_SUBSCRIPTION_IDS`), and run `azure-integration-setup/scripts/install.sh`. It creates the same resources as the Terraform module and prints the Tenant ID and Client ID for the console. `uninstall.sh` removes them.
+Without Terraform, open Azure Cloud Shell (Bash), set `NULLIFY_CUSTOMER_NAME`, `NULLIFY_OIDC_ISSUER_URL`, `NULLIFY_TENANT_ID` and `NULLIFY_MANAGEMENT_GROUP_ID` (or `NULLIFY_SCOPE=subscriptions` with `NULLIFY_SUBSCRIPTION_IDS`), and run `azure-integration-setup/scripts/install.sh`. It creates the same resources as the Terraform module and prints the Tenant ID and Client ID for the console. `uninstall.sh`, run with the same settings, removes them.
 
 With Terraform, open `azure-integration-setup/terraform`, copy `terraform.tfvars.example`, and fill in the tenant-specific values supplied by Nullify. Choose management-group or subscription scope, review `terraform plan`, then apply it. Paste `entra_tenant_id` and `application_client_id` into **Settings → Connectors → Azure** with Workload Identity Federation selected. Add and enable at least one subscription covered by the Terraform grant, including when the grant is at management-group scope. Select **Save changes**, then **Validate**.
 

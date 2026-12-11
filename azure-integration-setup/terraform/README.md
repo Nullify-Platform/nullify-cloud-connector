@@ -102,8 +102,9 @@ export NULLIFY_MANAGEMENT_GROUP_ID="<management group id>"
 ```
 
 It prints the Tenant ID and Client ID to paste into the console. Re-running it
-is safe. `../scripts/uninstall.sh` (same `NULLIFY_CUSTOMER_NAME`) removes the
-connector's Reader role assignments and deletes the application, which also
+is safe. `../scripts/uninstall.sh`, run with the same `NULLIFY_` settings,
+removes the connector's Reader role assignment at each scope and deletes the
+application, which also
 deletes its service principal, federated credential and Graph grants.
 
 ## Required inputs
