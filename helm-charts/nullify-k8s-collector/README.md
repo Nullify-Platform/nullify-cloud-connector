@@ -10,7 +10,8 @@ This Helm chart deploys a Kubernetes collector for the Nullify platform to gathe
 - **GKE:** the cluster registered with Nullify (see [GKE](#gke-with-a-projected-kubernetes-token))
 - Egress from the collector pod over HTTPS to `public.ecr.aws`, and to STS and S3 in the Nullify bucket's region
 
-> **Image tag:** the default `collector.image.tag` is `k8s-collector-3.49.0`.
+> **Image tag:** the default `collector.image.tag` is `k8s-collector-3.49.0`,
+> the same pin as the Terraform `k8s-resources` module.
 
 ## Supported platforms
 
@@ -33,8 +34,8 @@ Job immediately. A successful Job confirms upload; check Nullify for the fresh
 inventory and audit to confirm ingestion. When you write the values yourself,
 set `collector.s3.sourcePrefix` to the upload prefix the panel shows.
 
-Do not use chart 0.6.0 or image `k8s-collector-4.0.0`: that image is not
-published.
+The examples use chart 0.8.0. Do not use chart 0.6.0 or image
+`k8s-collector-4.0.0`: that image is not published.
 
 The chart does not create its namespace. Let Helm create it:
 
@@ -42,7 +43,7 @@ The chart does not create its namespace. Let Helm create it:
 helm repo add nullify https://nullify-platform.github.io/nullify-cloud-connector/
 helm repo update
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.7.0 --namespace nullify --create-namespace \
+  --version 0.8.0 --namespace nullify --create-namespace \
   -f values-production.yaml
 ```
 
@@ -83,8 +84,22 @@ The chart refuses to render when a required value is missing or still a placehol
 | `collector.gke.webIdentityTokenPath` | **GKE only.** In-pod path of the projected SA token. | `/var/run/secrets/tokens/gcp-sa-token` |
 | `nodeSelector` / `tolerations` | Collector pod placement | `{}` / `[]` |
 | `labels` | Additional labels for the collector resources | `{}` |
+| `grantSecretsRead` | Explicit Secret list permission, which can return values | `false` |
+| `grantConfigMapsRead` | Include ConfigMaps; match the cluster collection policy | `true` |
+| `extraRules` | Extra named resource list rules; no wildcard groups/resources or nonresource URLs. Only `status` and `scale` subresources are accepted. Core Secret/ConfigMap rules require their grant switch. | `[]` |
 
-The collector has no namespace or resource filters: it always lists every kind its ClusterRole allows, in every namespace.
+The collector lists discovered permitted kinds in every namespace. The chart sets
+`NULLIFY_COLLECT_SECRETS` and `NULLIFY_COLLECT_CONFIGMAPS` from the matching grant
+switches, so disabling either also excludes it from collection. These values do
+not change the cluster's admin collection policy; required but skipped kinds
+remain incomplete coverage.
+
+The chart passes the issued prefix as `NULLIFY_S3_SOURCE_PREFIX`, which selects
+the source-qualified writer in collector 3.49.0. `NULLIFY_S3_KEY_PREFIX` remains
+present for compatibility. Install the backend's exact tenant source grant
+before the collector: legacy `k8s-collector/*` grants do not match the new root.
+The prefix alone is not a credential readiness check. See the
+[source cutover and rollback order](../../README.md#source-qualified-collector-prefix-cutover).
 
 ## Security Context
 
@@ -163,6 +178,7 @@ collector:
   clusterName: "my-gke-cluster"
   s3:
     bucket: "your-nullify-bucket"
+    sourcePrefix: "k8s-collector-scoped/YOUR-SOURCE-ID/"
   kms:
     keyArn: "arn:aws:kms:us-east-1:123456789012:key/your-key-id"
   gke:
@@ -174,7 +190,7 @@ Then install:
 
 ```bash
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.7.0 --namespace nullify --create-namespace -f values-gke.yaml
+  --version 0.8.0 --namespace nullify --create-namespace -f values-gke.yaml
 ```
 
 ### Other Kubernetes Clusters
@@ -278,4 +294,26 @@ credential references are retained. Collected declarations do not prove
 that a route is programmed or receiving traffic.
 
 Upgrading an existing collector requires both the new image and the updated
-ClusterRole. Publish collector 3.48.0 or later before installing this chart version.
+ClusterRole. This chart requires collector 3.49.0. Set `collector.s3.sourcePrefix`
+to use the source-qualified upload layout.
+
+## Source-qualified collector prefix cutover
+
+See the [upgrade and rollback requirements](../../README.md#source-qualified-collector-prefix-cutover).
+
+## Discovered resource grants
+
+Chart 0.8.0 accepts the [generated discovery RBAC values](../../README.md#discovered-kubernetes-resource-permissions).
+Review the file, then add it after your existing collector values:
+
+```bash
+helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
+  --version 0.8.0 --namespace nullify --create-namespace \
+  -f values-production.yaml -f discovered-rbac.json
+```
+
+The script does not apply RBAC. New CRDs require regeneration and a reviewed chart
+upgrade. Existing extra rules are replaced by the generated `extraRules` list;
+merge any required hand-written rules into that list before you install it.
+Chart 0.8.0 and the Terraform defaults use the published
+`k8s-collector-3.49.0` image.

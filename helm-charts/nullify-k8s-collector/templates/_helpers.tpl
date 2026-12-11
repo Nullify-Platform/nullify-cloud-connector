@@ -91,6 +91,7 @@ any other value is rejected. Call after "k8s-collector.validateCollector".
 Rejects missing or placeholder values the CronJob cannot run without.
 */}}
 {{- define "k8s-collector.validateCollector" -}}
+{{- include "k8s-collector.validateExtraRules" . -}}
 {{- $provider := .Values.cloudProvider | default "aws" -}}
 {{- if not (has $provider (list "aws" "gcp")) -}}
 {{- fail (printf "cloudProvider must be \"aws\" or \"gcp\", got %q" $provider) -}}
@@ -111,7 +112,7 @@ Rejects missing or placeholder values the CronJob cannot run without.
 {{- if contains "YOUR-SOURCE-ID" . -}}
 {{- fail "collector.s3.sourcePrefix is still the placeholder: copy the upload prefix from the Nullify Kubernetes setup panel" -}}
 {{- end -}}
-{{- if not (regexMatch "^k8s-collector-scoped/[A-Za-z0-9][A-Za-z0-9._-]{0,252}/?$" .) -}}
+{{- if or (eq (trimSuffix "/" .) "k8s-collector-scoped/k8s-collector") (not (regexMatch "^k8s-collector-scoped/[A-Za-z0-9][A-Za-z0-9._-]{0,252}/?$" .)) -}}
 {{- fail (printf "collector.s3.sourcePrefix must be the k8s-collector-scoped/<source>/ upload prefix from the Nullify Kubernetes setup panel, got %q" .) -}}
 {{- end -}}
 {{- end -}}
