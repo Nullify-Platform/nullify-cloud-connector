@@ -8,6 +8,7 @@ This Helm chart deploys a Kubernetes collector for the Nullify platform to gathe
 - Helm 3
 - **EKS:** the Nullify AWS integration deployed with its EKS integration enabled (see [AWS IAM Configuration](#aws-iam-configuration))
 - **GKE:** the cluster registered with Nullify (see [GKE](#gke-with-a-projected-kubernetes-token))
+- **AKS:** the cluster's OIDC issuer enabled and added to the Nullify Azure connector (see [AKS](#aks-with-a-projected-kubernetes-token))
 - Egress from the collector pod over HTTPS to `public.ecr.aws`, and to STS and S3 in the Nullify bucket's region
 
 > **Image tag:** the default `collector.image.tag` is `k8s-collector-3.49.0`,
@@ -15,14 +16,15 @@ This Helm chart deploys a Kubernetes collector for the Nullify platform to gathe
 
 ## Supported platforms
 
-The same chart runs on **EKS** and **GKE**. Select the platform via `cloudProvider`:
+The same chart runs on **EKS**, **GKE** and **AKS**. Select the platform via `cloudProvider`:
 
 | `cloudProvider` | Cluster  | How the collector authenticates to AWS              |
 | --------------- | -------- | --------------------------------------------------- |
 | `aws` (default) | EKS      | IRSA — ServiceAccount → AWS IAM role                |
 | `gcp`           | GKE      | Projected Kubernetes token → AWS STS |
+| `azure`         | AKS      | Projected Kubernetes token → AWS STS |
 
-In both cases the collector uploads cluster metadata to the same Nullify-managed
+In every case the collector uploads cluster metadata to the same Nullify-managed
 S3 bucket. No long-lived AWS credential is stored in the customer cluster.
 
 ## Installation
@@ -34,7 +36,7 @@ Job immediately. A successful Job confirms upload; check Nullify for the fresh
 inventory and audit to confirm ingestion. When you write the values yourself,
 set `collector.s3.sourcePrefix` to the upload prefix the panel shows.
 
-The examples use chart 0.8.0. Do not use chart 0.6.0 or image
+The examples use chart 0.9.0. Do not use chart 0.6.0 or image
 `k8s-collector-4.0.0`: that image is not published.
 
 The chart does not create its namespace. Let Helm create it:
@@ -43,7 +45,7 @@ The chart does not create its namespace. Let Helm create it:
 helm repo add nullify https://nullify-platform.github.io/nullify-cloud-connector/
 helm repo update
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.8.0 --namespace nullify --create-namespace \
+  --version 0.9.0 --namespace nullify --create-namespace \
   -f values-production.yaml
 ```
 
@@ -57,12 +59,12 @@ The chart refuses to render when a required value is missing or still a placehol
 ## Configuration
 
 > **Required values**: `collector.clusterName`, `collector.s3.bucket`, `collector.kms.keyArn`, and
-> `serviceAccount.annotations."eks.amazonaws.com/role-arn"` (EKS) or `collector.gke.awsRoleArn` (GKE).
+> `serviceAccount.annotations."eks.amazonaws.com/role-arn"` (EKS), `collector.gke.awsRoleArn` (GKE) or `collector.aks.awsRoleArn` (AKS).
 > Get these from the Nullify configure page.
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `cloudProvider` | Platform the collector runs on: `aws` (EKS) or `gcp` (GKE) | `aws` |
+| `cloudProvider` | Platform the collector runs on: `aws` (EKS), `gcp` (GKE) or `azure` (AKS) | `aws` |
 | `serviceAccount.create` | If true, create a new service account | `true` |
 | `serviceAccount.requireRoleArn` | EKS: fail the render unless `eks.amazonaws.com/role-arn` is an `arn:aws:iam::` role ARN. Set `false` when the pod gets AWS credentials another way (see [Other Kubernetes Clusters](#other-kubernetes-clusters)). | `true` |
 | `serviceAccount.annotations` | Annotations for the service account. The chart renders only the annotation that matches `cloudProvider`. | `eks.amazonaws.com/role-arn: ""` |
@@ -82,6 +84,9 @@ The chart refuses to render when a required value is missing or still a placehol
 | `collector.gke.awsRoleArn` | **GKE only.** Nullify-owned federated AWS IAM role ARN (provided after cluster registration). | `""` |
 | `collector.gke.audience` | **GKE only.** Token audience for the projected SA token. Do not change unless Nullify asks you to. | `sts.amazonaws.com` |
 | `collector.gke.webIdentityTokenPath` | **GKE only.** In-pod path of the projected SA token. | `/var/run/secrets/tokens/gcp-sa-token` |
+| `collector.aks.awsRoleArn` | **AKS only.** Nullify collector IAM role ARN from the Kubernetes setup panel. Must be an `arn:aws:iam::` role ARN. | `""` |
+| `collector.aks.audience` | **AKS only.** Token audience for the projected SA token. Do not change unless Nullify asks you to. | `sts.amazonaws.com` |
+| `collector.aks.webIdentityTokenPath` | **AKS only.** In-pod path of the projected SA token. | `/var/run/secrets/tokens/aks-sa-token` |
 | `nodeSelector` / `tolerations` | Collector pod placement | `{}` / `[]` |
 | `labels` | Additional labels for the collector resources | `{}` |
 | `grantSecretsRead` | Explicit Secret list permission, which can return values | `false` |
@@ -190,12 +195,60 @@ Then install:
 
 ```bash
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.8.0 --namespace nullify --create-namespace -f values-gke.yaml
+  --version 0.9.0 --namespace nullify --create-namespace -f values-gke.yaml
+```
+
+### AKS with a projected Kubernetes token
+
+AKS uses the same flow as GKE: the collector exchanges a projected
+ServiceAccount token, signed by the cluster's OIDC issuer, for short-lived
+credentials of the Nullify collector role.
+
+#### One-time onboarding
+
+1. **Enable the cluster's OIDC issuer** and read its URL:
+
+   ```bash
+   az aks update --resource-group YOUR-RG --name YOUR-CLUSTER --enable-oidc-issuer
+   az aks show --resource-group YOUR-RG --name YOUR-CLUSTER --query oidcIssuerProfile.issuerUrl -o tsv
+   ```
+
+   The URL has the form `https://<region>.oic.prod-aks.azure.com/<tenant-id>/<id>/`.
+
+2. **Add the issuer URL to the Nullify Azure connector.** Nullify registers it
+   with AWS and trusts `system:serviceaccount:nullify:nullify-k8s-collector-sa`.
+   Copy the collector **role ARN** from the Kubernetes setup panel.
+
+No Microsoft Entra Workload ID, managed identity or federated credential is needed.
+Keep the default ServiceAccount name and namespace: the trust names them.
+
+#### Helm values
+
+```yaml
+cloudProvider: azure
+
+collector:
+  clusterName: "my-aks-cluster"
+  s3:
+    bucket: "your-nullify-bucket"
+    sourcePrefix: "k8s-collector-scoped/YOUR-SOURCE-ID/"
+  kms:
+    keyArn: "arn:aws:kms:us-east-1:123456789012:key/your-key-id"
+  aks:
+    # Shown in the Nullify Kubernetes setup panel.
+    awsRoleArn: "arn:aws:iam::123456789012:role/NullifyK8sCollectorRole"
+```
+
+Then install:
+
+```bash
+helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
+  --version 0.9.0 --namespace nullify --create-namespace -f values-aks.yaml
 ```
 
 ### Other Kubernetes Clusters
 
-For clusters outside EKS and GKE, or EKS without IRSA, you'll need to provide AWS
+For clusters outside EKS, GKE and AKS, or EKS without IRSA, you'll need to provide AWS
 credentials through other means, and set `serviceAccount.requireRoleArn: false`
 so the chart renders without the role-arn annotation:
 
@@ -244,7 +297,7 @@ If the CronJob is not creating jobs on schedule:
 If the job is failing due to S3 access issues:
 
 1. `AccessDenied` on `kms:GenerateDataKey` with an alias in `collector.kms.keyArn`: the IAM role's KMS statement does not cover the key the alias resolves to. Grant `arn:aws:kms:<region>:<account-id>:key/*` in Nullify's KMS account (see [KMS alias ARNs](#kms-alias-arns)), or use the key ARN.
-2. `AccessDenied` on `sts:AssumeRoleWithWebIdentity`: the service account must be `nullify/nullify-k8s-collector-sa`, and the integration's EKS OIDC provider URL must match the cluster.
+2. `AccessDenied` on `sts:AssumeRoleWithWebIdentity`: the service account must be `nullify/nullify-k8s-collector-sa`, and the OIDC issuer registered with Nullify (the EKS OIDC provider URL, or the issuer URL in the GKE or Azure connector) must match the cluster.
 3. Wrong-region or redirect errors: `collector.aws.region` must be the Nullify bucket's region (leave it empty).
 4. Examine the job logs for detailed error messages.
 
@@ -308,7 +361,7 @@ Review the file, then add it after your existing collector values:
 
 ```bash
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.8.0 --namespace nullify --create-namespace \
+  --version 0.9.0 --namespace nullify --create-namespace \
   -f values-production.yaml -f discovered-rbac.json
 ```
 

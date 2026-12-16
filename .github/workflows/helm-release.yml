@@ -16,6 +16,7 @@ on:
       - "scripts/kubernetes-discovery-rbac.py"
       - "scripts/test_kubernetes_discovery_rbac.py"
       - "scripts/test_helm_source_prefix.py"
+      - "scripts/test_helm_web_identity.py"
       - "tests/fixtures/kubernetes-discovery/**"
       - "tests/helm/**"
       - ".github/workflows/helm-release.yml"
@@ -35,6 +36,7 @@ on:
       - "scripts/kubernetes-discovery-rbac.py"
       - "scripts/test_kubernetes_discovery_rbac.py"
       - "scripts/test_helm_source_prefix.py"
+      - "scripts/test_helm_web_identity.py"
       - "tests/fixtures/kubernetes-discovery/**"
       - "tests/helm/**"
       - ".github/workflows/helm-release.yml"
@@ -92,6 +94,9 @@ jobs:
 
       - name: Check collector source upload configuration
         run: python3 scripts/test_helm_source_prefix.py
+
+      - name: Check collector web identity federation
+        run: python3 scripts/test_helm_web_identity.py
 
       - name: Test public repository consumer verification
         run: python3 scripts/test_verify_published_helm_repo.py

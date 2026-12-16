@@ -24,8 +24,8 @@ class HelmSourcePrefix(unittest.TestCase):
             *overrides,
         ], capture_output=True, text=True)
 
-    def test_issued_source_prefix_selects_the_new_writer_for_both_platforms(self):
-        for fixture in ("eks.yaml", "gke.yaml"):
+    def test_issued_source_prefix_selects_the_new_writer_for_every_platform(self):
+        for fixture in ("eks.yaml", "gke.yaml", "aks.yaml"):
             for prefix in ("k8s-collector-scoped/GitHub-1/", "k8s-collector-scoped/enc-4269746275636b65742d7b317d/"):
                 with self.subTest(fixture=fixture, prefix=prefix):
                     result = self.render(prefix, fixture)

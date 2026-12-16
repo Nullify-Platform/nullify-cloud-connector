@@ -93,8 +93,8 @@ Rejects missing or placeholder values the CronJob cannot run without.
 {{- define "k8s-collector.validateCollector" -}}
 {{- include "k8s-collector.validateExtraRules" . -}}
 {{- $provider := .Values.cloudProvider | default "aws" -}}
-{{- if not (has $provider (list "aws" "gcp")) -}}
-{{- fail (printf "cloudProvider must be \"aws\" or \"gcp\", got %q" $provider) -}}
+{{- if not (has $provider (list "aws" "gcp" "azure")) -}}
+{{- fail (printf "cloudProvider must be \"aws\", \"gcp\" or \"azure\", got %q" $provider) -}}
 {{- end -}}
 {{- $cluster := required "collector.clusterName is required: set it to the exact cluster name, which becomes the S3 key and is matched against your cloud inventory" .Values.collector.clusterName -}}
 {{- if eq $cluster "YOUR-CLUSTER-NAME" -}}
@@ -118,5 +118,33 @@ Rejects missing or placeholder values the CronJob cannot run without.
 {{- end -}}
 {{- if eq $provider "gcp" -}}
 {{- $_ := required "collector.gke.awsRoleArn is required when cloudProvider is gcp: Nullify provides it after you register the cluster's OIDC issuer" (.Values.collector.gke.awsRoleArn | default .Values.collector.gke.nullifyAwsRoleArn) -}}
+{{- end -}}
+{{- if eq $provider "azure" -}}
+{{- $roleArn := required "collector.aks.awsRoleArn is required when cloudProvider is azure: Nullify provides it after you add the cluster's OIDC issuer URL to the Azure connector" .Values.collector.aks.awsRoleArn -}}
+{{- if not (regexMatch "^arn:aws:iam::[0-9]{12}:role/.+" $roleArn) -}}
+{{- fail (printf "collector.aks.awsRoleArn must be the collector IAM role ARN from the Nullify Kubernetes setup panel (arn:aws:iam::<account-id>:role/<name>), got %q" $roleArn) -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Web identity federation of a GKE or AKS collector: a projected service-account
+token, signed by the cluster's OIDC issuer, exchanged for the Nullify role with
+sts:AssumeRoleWithWebIdentity. Empty on EKS, which uses IRSA.
+*/}}
+{{- define "k8s-collector.webIdentity" -}}
+{{- $provider := .Values.cloudProvider | default "aws" -}}
+{{- if eq $provider "gcp" -}}
+platform: GKE
+roleArn: {{ .Values.collector.gke.awsRoleArn | default .Values.collector.gke.nullifyAwsRoleArn | quote }}
+audience: {{ .Values.collector.gke.audience | quote }}
+tokenPath: {{ .Values.collector.gke.webIdentityTokenPath | quote }}
+volume: gcp-sa-token
+{{- else if eq $provider "azure" -}}
+platform: AKS
+roleArn: {{ .Values.collector.aks.awsRoleArn | quote }}
+audience: {{ .Values.collector.aks.audience | quote }}
+tokenPath: {{ .Values.collector.aks.webIdentityTokenPath | quote }}
+volume: aks-sa-token
 {{- end -}}
 {{- end }}

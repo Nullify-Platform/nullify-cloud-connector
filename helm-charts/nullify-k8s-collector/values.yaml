@@ -12,13 +12,16 @@
 #   - GKE: collector.gke.awsRoleArn
 #          (Nullify-owned federated AWS IAM role ARN, provided by Nullify
 #           after you register your cluster's OIDC issuer URL)
+#   - AKS: collector.aks.awsRoleArn
+#          (Nullify collector IAM role ARN from the Kubernetes setup panel,
+#           after you add the cluster's OIDC issuer URL to the Azure connector)
 #
 # The chart does not create its namespace. Install with
 #   helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
 #     --namespace nullify --create-namespace -f values.yaml
 
 # Which cluster platform the collector is running on.
-# Supported values: "aws" (EKS, default) | "gcp" (GKE).
+# Supported values: "aws" (EKS, default) | "gcp" (GKE) | "azure" (AKS).
 # - "aws" authenticates via IRSA (service account → AWS IAM role).
 cloudProvider: aws
 
@@ -121,6 +124,26 @@ collector:
         # is mounted. The collector reads this file and forwards the token
         # to AWS STS. Must match the `AWS_WEB_IDENTITY_TOKEN_FILE` env var.
         webIdentityTokenPath: /var/run/secrets/tokens/gcp-sa-token
+
+    # AKS-specific settings (only used when cloudProvider is "azure").
+    # The cluster must have its OIDC issuer enabled
+    # (az aks update --enable-oidc-issuer), and the issuer URL must be added
+    # to the Nullify Azure connector before you install.
+    aks:
+        # Nullify collector IAM role the collector assumes via
+        # sts:AssumeRoleWithWebIdentity. Shown in the Nullify Kubernetes setup
+        # panel.
+        awsRoleArn: ""
+
+        # Audience the projected service-account token is minted with. AWS STS
+        # requires this to match the OIDC provider's client_id_list;
+        # "sts.amazonaws.com" is correct for all Nullify deployments and
+        # should not normally be changed.
+        audience: sts.amazonaws.com
+
+        # Path inside the pod where the projected token is mounted. Must match
+        # the `AWS_WEB_IDENTITY_TOKEN_FILE` env var.
+        webIdentityTokenPath: /var/run/secrets/tokens/aks-sa-token
 
 # Helm chart naming
 fullnameOverride: ""
