@@ -14,6 +14,7 @@
 #   - collector.kms.keyArn: KMS key ARN (or alias ARN)
 #   - EKS only: serviceAccount.annotations."eks.amazonaws.com/role-arn"
 #   - GKE only: collector.gke.awsRoleArn
+#   - AKS only: collector.aks.awsRoleArn
 
 cloudProvider: aws
 
@@ -89,4 +90,25 @@ labels:
 #     keyArn: "arn:aws:kms:us-east-1:123456789012:key/your-key-id"
 #   gke:
 #     # Provided by Nullify after you register your cluster's OIDC issuer URL.
+#     awsRoleArn: "arn:aws:iam::123456789012:role/NullifyK8sCollectorRole"
+
+# ---------------------------------------------------------------------------
+# AKS projected-token example
+# ---------------------------------------------------------------------------
+# Enable the cluster's OIDC issuer (az aks update --enable-oidc-issuer) and add
+# its issuer URL to the Nullify Azure connector first. Then replace the section
+# above with the block below for an AKS deployment.
+#
+# cloudProvider: azure
+#
+# collector:
+#   clusterName: "my-aks-cluster"
+#   s3:
+#     bucket: "your-nullify-bucket"
+#     keyPrefix: "k8s-collector"
+#     sourcePrefix: "k8s-collector-scoped/YOUR-SOURCE-ID/"
+#   kms:
+#     keyArn: "arn:aws:kms:us-east-1:123456789012:key/your-key-id"
+#   aks:
+#     # Shown in the Nullify Kubernetes setup panel.
 #     awsRoleArn: "arn:aws:iam::123456789012:role/NullifyK8sCollectorRole"

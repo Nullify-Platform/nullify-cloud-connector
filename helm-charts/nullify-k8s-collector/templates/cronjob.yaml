@@ -1,6 +1,6 @@
 {{- if .Values.collector.enabled -}}
 {{- include "k8s-collector.validateCollector" . -}}
-{{- $isGKE := eq (.Values.cloudProvider | default "aws") "gcp" -}}
+{{- $federation := include "k8s-collector.webIdentity" . | fromYaml -}}
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -46,14 +46,14 @@ spec:
               value: {{ ne (toString .Values.grantConfigMapsRead) "false" | quote }}
             - name: CLUSTER_NAME
               value: "{{ .Values.collector.clusterName }}"
-            {{- if $isGKE }}
-            # GKE → AWS federation via sts:AssumeRoleWithWebIdentity.
+            {{- if $federation }}
+            # {{ $federation.platform }} → AWS federation via sts:AssumeRoleWithWebIdentity.
             # The SDK default credential chain picks up AWS_ROLE_ARN +
             # AWS_WEB_IDENTITY_TOKEN_FILE and handles the token exchange.
             - name: AWS_ROLE_ARN
-              value: "{{ .Values.collector.gke.awsRoleArn | default .Values.collector.gke.nullifyAwsRoleArn }}"
+              value: "{{ $federation.roleArn }}"
             - name: AWS_WEB_IDENTITY_TOKEN_FILE
-              value: "{{ .Values.collector.gke.webIdentityTokenPath }}"
+              value: "{{ $federation.tokenPath }}"
             {{- end }}
             - name: NULLIFY_KMS_KEY_ARN
               value: "{{ .Values.collector.kms.keyArn }}"
@@ -63,10 +63,10 @@ spec:
             {{- end }}
             resources:
               {{- toYaml .Values.collector.resources | nindent 14 }}
-            {{- if $isGKE }}
+            {{- if $federation }}
             volumeMounts:
-            - name: gcp-sa-token
-              mountPath: {{ dir .Values.collector.gke.webIdentityTokenPath }}
+            - name: {{ $federation.volume }}
+              mountPath: {{ dir $federation.tokenPath }}
               readOnly: true
             {{- end }}
           {{- with .Values.nodeSelector }}
@@ -77,18 +77,18 @@ spec:
           tolerations:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- if $isGKE }}
+          {{- if $federation }}
           volumes:
-          - name: gcp-sa-token
+          - name: {{ $federation.volume }}
             projected:
               sources:
               - serviceAccountToken:
                   # Audience AWS STS validates against the OIDC provider's
                   # client_id_list. Must be sts.amazonaws.com or AssumeRole
                   # is rejected.
-                  audience: {{ .Values.collector.gke.audience }}
+                  audience: {{ $federation.audience }}
                   expirationSeconds: 3600
-                  path: {{ base .Values.collector.gke.webIdentityTokenPath }}
+                  path: {{ base $federation.tokenPath }}
           {{- end }}
           restartPolicy: OnFailure
 {{- end }}

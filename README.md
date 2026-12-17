@@ -9,7 +9,7 @@
 This repository provides comprehensive infrastructure-as-code templates for integrating Nullify's security platform with your cloud environment. It includes multiple deployment options to suit different infrastructure preferences and requirements.
 
 ### **What's Included**
-- ⚙️ **Helm Charts** - Production-ready Kubernetes deployment for **EKS (IRSA)** and **GKE (projected Kubernetes service-account tokens)**
+- ⚙️ **Helm Charts** - Production-ready Kubernetes deployment for **EKS (IRSA)**, and **GKE** and **AKS** (projected Kubernetes service-account tokens)
 - 🏗️ **CloudFormation Templates** - AWS infrastructure setup with IAM roles and policies
 - 🔧 **Terraform Modules** - Modular infrastructure-as-code for AWS and multi-cluster EKS integration
 - ☁️ **GCP Terraform** - Read-only GCP integration via Workload Identity Federation
@@ -38,7 +38,7 @@ This repository provides comprehensive infrastructure-as-code templates for inte
 
 | Method | Best For | Prerequisites |
 |--------|----------|---------------|
-| **🎯 Helm Charts** | Kubernetes-native teams, GitOps workflows | EKS or GKE cluster, Helm 3.x, kubectl |
+| **🎯 Helm Charts** | Kubernetes-native teams, GitOps workflows | EKS, GKE or AKS cluster, Helm 3.x, kubectl |
 | **Managed EKS scan (no agent)** | EKS clusters with a public API endpoint; nothing runs in the cluster | AWS integration deployed, EKS access entry, kubectl (Helm optional) |
 | **🏗️ CloudFormation** | AWS-centric infrastructure, ClickOps teams | AWS CLI, appropriate IAM permissions |
 | **🔧 Terraform (AWS)** | Infrastructure-as-code, multi-cluster teams | Terraform, AWS provider configured |
@@ -192,7 +192,7 @@ Nullify can read an EKS cluster's configuration from Nullify's AWS account throu
 | Private-only endpoint | Supported | Not supported |
 | In-cluster objects | ServiceAccount, ClusterRole, ClusterRoleBinding, CronJob | ClusterRole, ClusterRoleBinding |
 | A denied kind | Coverage gap | Coverage gap |
-| Platforms | EKS, GKE | EKS |
+| Platforms | EKS, GKE, AKS | EKS |
 
 ### Map the Nullify role to the group
 
@@ -408,7 +408,7 @@ nullify-cloud-connector/
 
 | Component | Purpose | Use When |
 |-----------|---------|----------|
-| **🎯 Helm Charts** | Deploy K8s collector (EKS via IRSA, GKE via projected service-account tokens) | You have EKS or GKE and prefer K8s-native tools |
+| **🎯 Helm Charts** | Deploy K8s collector (EKS via IRSA, GKE and AKS via projected service-account tokens) | You have EKS, GKE or AKS and prefer K8s-native tools |
 | **🏗️ CloudFormation** | Set up AWS IAM roles and policies | You prefer AWS-native infrastructure |
 | **🔧 Terraform** | Modular infrastructure-as-code with multi-cluster support | You use Terraform for infrastructure |
 | **🤖 GitHub Actions** | Automated testing and publishing | You want CI/CD for chart updates |
@@ -538,7 +538,7 @@ no remaining merge-order hold for #60 / #65 / #70 / #75.
 | Document | Description |
 |----------|-------------|
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | Implementation details and technical overview |
-| [Chart README](helm-charts/nullify-k8s-collector/README.md) | Helm chart documentation (EKS + GKE) |
+| [Chart README](helm-charts/nullify-k8s-collector/README.md) | Helm chart documentation (EKS, GKE and AKS) |
 | [Read-only access chart README](helm-charts/nullify-k8s-readonly-access/README.md) | Managed EKS scan: RBAC install (Helm, Flux, kubectl) and verification |
 | [CloudFormation README](aws-integration-setup/cloudformation/README.md) | CloudFormation template documentation |
 | [AWS Terraform README](aws-integration-setup/terraform/README.md) | AWS Terraform modules documentation |

@@ -55,15 +55,21 @@ NOTE: collector.dataCollection was removed in chart 0.4.0 and is ignored. The co
 supported namespace or resource filters, so these values had no effect.
 {{- end }}
 
-{{- if eq (.Values.cloudProvider | default "aws") "gcp" }}
+{{- $federation := include "k8s-collector.webIdentity" . | fromYaml }}
+{{- if $federation }}
 
-## Authentication (GKE Projected SA Token → AWS STS)
-- Nullify AWS Role: {{ .Values.collector.gke.awsRoleArn | default .Values.collector.gke.nullifyAwsRoleArn }}
-- Token Audience: {{ .Values.collector.gke.audience }}
+## Authentication ({{ $federation.platform }} Projected SA Token → AWS STS)
+- Nullify AWS Role: {{ $federation.roleArn }}
+- Token Audience: {{ $federation.audience }}
 
 The collector uses a projected Kubernetes ServiceAccount token (signed by the
 cluster's OIDC issuer) to call AWS sts:AssumeRoleWithWebIdentity. No long-lived
-AWS credential is stored in the cluster. No GKE Workload Identity setup required.
+AWS credential is stored in the cluster.
+{{- if eq $federation.platform "GKE" }} No GKE Workload Identity setup required.
+{{- else }} The cluster needs its OIDC issuer enabled, and the
+issuer URL added to the Nullify Azure connector. No Microsoft Entra Workload ID
+setup required.
+{{- end }}
 {{- else }}
 
 ## Authentication (EKS IRSA)

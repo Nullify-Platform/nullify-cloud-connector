@@ -1,0 +1,8 @@
+# expect: cloudProvider must be "aws", "gcp" or "azure", got "aks"
+cloudProvider: aks
+collector:
+  clusterName: example-aks-cluster
+  s3:
+    bucket: example-nullify-bucket
+  kms:
+    keyArn: arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000
