@@ -100,6 +100,22 @@ if args[:3] == ["ad", "sp", "show"] and opt("--id") == "00000003-0000-0000-c000-
         save("msgraph-sp")
     value = query.split("'")[1]
     save(json.loads(os.environ["GRAPH_ROLES"]).get(value, ""))
+if args[:2] == ["role", "definition"]:
+    definitions = state.setdefault("definitions", {})
+    if args[2] == "list":
+        save(json.dumps([d for d in definitions.values() if d["roleName"] == opt("--name")]))
+    if args[2] == "create":
+        body = json.loads(opt("--role-definition"))
+        key = body["Name"]
+        definitions[key] = dict(name="custom-%d" % len(definitions), roleName=body["Name"], description=body["Description"],
+            roleType="CustomRole", assignableScopes=body["AssignableScopes"],
+            permissions=[dict(actions=body["Actions"], notActions=[], dataActions=[], notDataActions=[])])
+        save(json.dumps(definitions[key]))
+    if args[2] == "delete":
+        if any(r["role"] == opt("--name") for r in state["roles"]):
+            sys.exit("RoleDefinitionHasAssignments")
+        del definitions[opt("--name")]
+        save()
 if args[:3] == ["role", "assignment", "list"]:
     if "--all" in args or opt("--scope") is None:
         sys.exit("role assignment list without --scope only searches the current subscription")
@@ -181,6 +197,43 @@ class AzureInstaller(unittest.TestCase):
     def writes(self):
         mutating = {"create", "update", "delete"}
         return [call for call in self.state["calls"] if mutating & set(call[:4]) or (call[:1] == ["rest"] and "POST" in call)]
+
+    def test_settings_grants_follow_reader_scopes(self):
+        settings = install_settings(NULLIFY_ENABLE_APP_SETTINGS_READ="true", NULLIFY_SCOPE="subscriptions",
+                                    NULLIFY_SUBSCRIPTION_IDS=f"{SUBSCRIPTION_A},{SUBSCRIPTION_B}")
+        for _ in range(2):
+            result = self.run_script("install.sh", settings)
+            self.assertEqual(0, result.returncode, result.stderr)
+        state = self.state
+        self.assertEqual(2, len(state["definitions"]))
+        self.assertEqual(4, len(state["roles"]))
+        for key, definition in state["definitions"].items():
+            self.assertEqual(["Microsoft.Web/sites/config/list/action", "Microsoft.Web/sites/slots/config/list/action"],
+                             definition["permissions"][0]["actions"])
+            self.assertEqual(definition["assignableScopes"], [r["scope"] for r in state["roles"]
+                             if r["role"] == key and r["principal"] == "sp-app-1"])
+        state["roles"].append(dict(id="external", principal="other", scope="/subscriptions/" + SUBSCRIPTION_A, role="Reader"))
+        self.state_path.write_text(json.dumps(state))
+        del settings["NULLIFY_ENABLE_APP_SETTINGS_READ"]
+        result = self.run_script("uninstall.sh", settings)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual({}, self.state["definitions"])
+        self.assertEqual(["external"], [r["id"] for r in self.state["roles"]])
+
+    def test_settings_role_drift_blocks_reuse_and_removal(self):
+        settings = install_settings(NULLIFY_ENABLE_APP_SETTINGS_READ="true")
+        result = self.run_script("install.sh", settings)
+        self.assertEqual(0, result.returncode, result.stderr)
+        state = self.state
+        role = next(iter(state["definitions"].values()))
+        self.assertEqual(["/providers/Microsoft.Management/managementGroups/acme-root"], role["assignableScopes"])
+        role["permissions"][0]["actions"].append("*")
+        self.state_path.write_text(json.dumps(state))
+        for script in ("install.sh", "uninstall.sh"):
+            result = self.run_script(script, settings)
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn("Unexpected role definition", result.stderr)
+            self.assertEqual(state["roles"], self.state["roles"])
 
     def test_management_group_install_matches_terraform_module(self):
         result = self.run_script("install.sh", install_settings())
