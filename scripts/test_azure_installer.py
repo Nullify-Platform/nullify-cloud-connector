@@ -467,7 +467,15 @@ class AzureInstallerModuleSourceGuard(unittest.TestCase):
         graph = (MODULE / "graph.tf").read_text()
         install = (SCRIPTS / "install.sh").read_text()
 
-        self.assertEqual({"Reader"}, set(re.findall(r'role_definition_name\s*=\s*"([^"]+)"', main)))
+        assignments = re.findall(r'resource "azurerm_role_assignment" "([^"]+)" \{(.*?)^\}', main, re.M | re.S)
+        self.assertCountEqual(
+            [
+                ("reader_management_group", "Reader"),
+                ("reader_subscription", "Reader"),
+                ("acr_pull", "AcrPull"),
+            ],
+            [(name, role) for name, body in assignments for role in re.findall(r'role_definition_name\s*=\s*"([^"]+)"', body)],
+        )
         self.assertIn('federated_subject = "nullify-tenant:${var.nullify_tenant_id}"', main)
         self.assertIn('display_name   = "nullify-oidc"', main)
         self.assertIn('audiences = ["api://AzureADTokenExchange"]', main)
