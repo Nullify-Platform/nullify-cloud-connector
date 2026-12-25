@@ -50,7 +50,14 @@ variable "application_name" {
 }
 
 variable "enable_directory_read" {
-  description = "When true, grants the connector Microsoft Graph Directory.Read.All + Policy.Read.All so Nullify can read the Entra directory and conditional access policies. Default false (ARM Reader only)"
+  description = "When true, grants the connector Microsoft Graph Directory.Read.All + Policy.Read.All so Nullify can read the Entra directory and conditional access policies. Default false."
   type        = bool
   default     = false
+}
+
+variable "enable_acr_image_inventory" {
+  description = "Grant AcrPull at each Reader scope to list Azure Container Registry repositories and manifests. This also permits pulling images."
+  type        = bool
+  default     = false
+  nullable    = false
 }

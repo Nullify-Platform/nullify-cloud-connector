@@ -100,3 +100,14 @@ resource "azurerm_role_assignment" "reader_subscription" {
   role_definition_name = "Reader"
   principal_id         = azuread_service_principal.nullify_cloud_connector.object_id
 }
+
+resource "azurerm_role_assignment" "acr_pull" {
+  for_each = var.enable_acr_image_inventory ? toset(concat(
+    azurerm_role_assignment.reader_management_group[*].scope,
+    values(azurerm_role_assignment.reader_subscription)[*].scope,
+  )) : toset([])
+
+  scope                = each.value
+  role_definition_name = "AcrPull"
+  principal_id         = azuread_service_principal.nullify_cloud_connector.object_id
+}

@@ -58,7 +58,14 @@ variable "application_name" {
 }
 
 variable "enable_directory_read" {
-  description = "Opt-in Phase 2. When true, grants the connector's service principal the Microsoft Graph application permissions Directory.Read.All and Policy.Read.All (admin-consented) so Nullify can enumerate the Entra directory (service principals, applications, users, groups, credential expiry) and conditional access policies. Default false: the base grant is ARM Reader only. Enabling this requires a Global Administrator to consent and is a tenant-wide directory read -- a materially larger grant than Reader."
+  description = "Opt-in Phase 2. When true, grants the connector's service principal the Microsoft Graph application permissions Directory.Read.All and Policy.Read.All (admin-consented) so Nullify can enumerate the Entra directory (service principals, applications, users, groups, credential expiry) and conditional access policies. Default false. Enabling this requires a Global Administrator to consent and is a tenant-wide directory read -- a materially larger grant than Reader."
   type        = bool
   default     = false
+}
+
+variable "enable_acr_image_inventory" {
+  description = "Grant AcrPull at each Reader scope to list Azure Container Registry repositories and manifests. This also permits pulling images."
+  type        = bool
+  default     = false
+  nullable    = false
 }
