@@ -52,20 +52,31 @@ credential_id="$(az ad app federated-credential list --id "${APP_ID}" --query "[
 [[ "${NULLIFY_CONFIRM_UNINSTALL:-}" == "${APP_ID}" ]] || fail "Review application ${APP_ID} in tenant ${ENTRA_TENANT_ID}, then set NULLIFY_CONFIRM_UNINSTALL=${APP_ID} to delete it. For Terraform-managed applications, use terraform destroy."
 
 SP_OBJECT_ID="$(az ad sp list --filter "appId eq '${APP_ID}'" --query "[].id" -o tsv)"
+source "$(dirname "$0")/app-settings.sh"
+definitions=()
 assignments=""
 if [[ -n "${SP_OBJECT_ID}" ]]; then
   [[ "${SP_OBJECT_ID}" != *$'\n'* ]] || fail "expected one service principal for ${APP_ID}."
   for scope in "${SCOPES[@]}"; do
     scoped_assignments="$(az role assignment list --scope "${scope}" --role Reader --query "[?principalId=='${SP_OBJECT_ID}'].id" -o tsv)"
     assignments+="${scoped_assignments}"$'\n'
+    settings_name="$(settings_role "$APP_ID" "$scope" uninstall)"
+    if [[ -n "$settings_name" ]]; then
+      definitions+=("$scope" "$settings_name")
+      scoped_assignments="$(az role assignment list --scope "$scope" --role "$settings_name" --query "[?principalId=='${SP_OBJECT_ID}'].id" -o tsv)"
+      assignments+="$scoped_assignments"$'\n'
+    fi
   done
 
-  echo "==> Removing Reader role assignments at the supplied scopes"
+  echo "==> Removing connector role assignments at the supplied scopes"
   while IFS= read -r assignment; do
     [[ -n "${assignment}" ]] || continue
     az role assignment delete --ids "${assignment}" >/dev/null
     echo "    ${assignment}"
   done <<<"${assignments}"
+  for ((i=0; i<${#definitions[@]}; i+=2)); do
+    az role definition delete --scope "${definitions[i]}" --name "${definitions[i+1]}"
+  done
 fi
 
 echo "==> Deleting Entra application ${DISPLAY_NAME}"

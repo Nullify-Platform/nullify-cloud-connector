@@ -47,6 +47,13 @@ if [[ "${ENABLE_DIRECTORY_READ}" != "true" && "${ENABLE_DIRECTORY_READ}" != "fal
   fail "NULLIFY_ENABLE_DIRECTORY_READ must be \"true\" or \"false\"."
 fi
 
+ENABLE_APP_SETTINGS_READ="${NULLIFY_ENABLE_APP_SETTINGS_READ-false}"
+case "$ENABLE_APP_SETTINGS_READ" in
+  true) source "$(dirname "$0")/app-settings.sh" ;;
+  false) ;;
+  *) fail "NULLIFY_ENABLE_APP_SETTINGS_READ must be true or false." ;;
+esac
+
 SCOPES=()
 case "${SCOPE}" in
   management_group)
@@ -117,22 +124,27 @@ ensure_credential() {
 
 retry ensure_credential >/dev/null
 
-ensure_reader() {
-  local assigned
-  assigned="$(az role assignment list --scope "${scope}" --role Reader --query "[?principalId=='${SP_OBJECT_ID}'].id" -o tsv)" || return
+ensure_assignment() {
+  local role=$1 assigned
+  assigned="$(az role assignment list --scope "${scope}" --role "$role" --query "[?principalId=='${SP_OBJECT_ID}'].id" -o tsv)" || return
   if [[ -z "${assigned}" ]]; then
     az role assignment create \
       --assignee-object-id "${SP_OBJECT_ID}" \
       --assignee-principal-type ServicePrincipal \
-      --role Reader \
+      --role "$role" \
       --scope "${scope}"
   fi
 }
 
 echo "==> Granting the built-in Reader role"
 for scope in "${SCOPES[@]}"; do
-  retry ensure_reader >/dev/null
+  retry ensure_assignment Reader >/dev/null
   echo "    Reader on ${scope}"
+  if [[ "$ENABLE_APP_SETTINGS_READ" == true ]]; then
+    settings_name="$(retry settings_role "$APP_ID" "$scope" install)"
+    retry ensure_assignment "$settings_name" >/dev/null
+    echo "    Sensitive app settings on $scope"
+  fi
 done
 
 ensure_graph_grant() {

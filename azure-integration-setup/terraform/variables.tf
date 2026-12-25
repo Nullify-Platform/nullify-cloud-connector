@@ -54,3 +54,10 @@ variable "enable_directory_read" {
   type        = bool
   default     = false
 }
+
+variable "enable_app_settings_read" {
+  description = "Allow sensitive App Service and Function App configuration reads, including deployment slots, at each Reader scope."
+  type        = bool
+  default     = false
+  nullable    = false
+}
