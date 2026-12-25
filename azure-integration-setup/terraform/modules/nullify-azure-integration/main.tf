@@ -104,7 +104,7 @@ resource "azurerm_role_assignment" "reader_subscription" {
 resource "azurerm_role_assignment" "acr_pull" {
   for_each = var.enable_acr_image_inventory ? toset(concat(
     azurerm_role_assignment.reader_management_group[*].scope,
-    values(azurerm_role_assignment.reader_subscription)[*].scope,
+    [for reader in azurerm_role_assignment.reader_subscription : lower(reader.scope)],
   )) : toset([])
 
   scope                = each.value

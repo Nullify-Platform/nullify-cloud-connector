@@ -86,3 +86,22 @@ run "subscriptions" {
     error_message = "Grant AcrPull to the connector once per selected subscription."
   }
 }
+
+run "mixed_case_subscription" {
+  command = plan
+  variables {
+    scope                      = "subscriptions"
+    enable_acr_image_inventory = true
+    subscription_ids = [
+      "ABCDEF12-1111-1111-1111-111111111111",
+      "abcdef12-1111-1111-1111-111111111111",
+    ]
+  }
+  assert {
+    condition = (
+      keys(azurerm_role_assignment.acr_pull) == ["/subscriptions/abcdef12-1111-1111-1111-111111111111"] &&
+      toset(keys(azurerm_role_assignment.reader_subscription)) == toset(var.subscription_ids)
+    )
+    error_message = "Case variants must share one AcrPull grant and keep the original Reader keys."
+  }
+}
