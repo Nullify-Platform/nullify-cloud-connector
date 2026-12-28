@@ -107,6 +107,7 @@ jobs:
           - 1.10.5
         directory:
           - azure-integration-setup/terraform/modules/nullify-azure-integration
+          - azure-integration-setup/terraform
           - gcp-integration-setup/terraform/modules/nullify-gcp-integration
           - gcp-integration-setup/terraform
           - aws-integration-setup/terraform/modules/eks-managed-scan-access

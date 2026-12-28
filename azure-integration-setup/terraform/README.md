@@ -1,7 +1,9 @@
 # Nullify Azure Cloud Connector — Terraform
 
-Provisions read-only access to your Azure environment for the Nullify Cloud
-Connector, using Workload Identity Federation (WIF).
+Provisions access to your Azure environment for the Nullify Cloud Connector,
+using Workload Identity Federation (WIF). Access is read-only by default. The
+[app settings option](#optional-app-settings-access) also exposes publishing
+credentials.
 
 ## What this provisions
 
