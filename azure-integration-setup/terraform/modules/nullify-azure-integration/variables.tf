@@ -64,7 +64,7 @@ variable "enable_directory_read" {
 }
 
 variable "enable_app_settings_read" {
-  description = "Allow sensitive App Service and Function App configuration reads, including deployment slots, at each Reader scope."
+  description = "Allow reads of App Service and Function App settings, connection strings and publishing credentials, including deployment slots, at each Reader scope. Publishing credentials can deploy code where SCM or FTP basic authentication is enabled; disable both before you enable this."
   type        = bool
   default     = false
   nullable    = false

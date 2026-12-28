@@ -68,7 +68,7 @@ The installer requires Bash, `az` and `jq` and only adds grants: reducing the su
 
 With Terraform, open `azure-integration-setup/terraform`, copy `terraform.tfvars.example`, and fill in the tenant-specific values supplied by Nullify. Choose management-group or subscription scope, review `terraform plan`, then apply it. Paste `entra_tenant_id` and `application_client_id` into **Settings → Connectors → Azure** with Workload Identity Federation selected. Add and enable at least one subscription covered by the Terraform grant, including when the grant is at management-group scope. Select **Save changes**, then **Validate**.
 
-Azure cloud access is separate from Entra sign-in, Azure DevOps, and Teams. App Service and Function App configuration can contain secrets. The optional [settings grant](azure-integration-setup/terraform/README.md#optional-app-settings-access) is disabled by default. The default module grants ARM Reader; optional directory permissions require separate administrator consent. See the [Azure module guide](azure-integration-setup/terraform/README.md).
+Azure cloud access is separate from Entra sign-in, Azure DevOps, and Teams. The optional [app settings grant](azure-integration-setup/terraform/README.md#optional-app-settings-access) is disabled by default. It exposes App Service and Function App secrets and publishing credentials, which can deploy code where SCM or FTP basic authentication is enabled. The default module grants ARM Reader; optional directory permissions require separate administrator consent. See the [Azure module guide](azure-integration-setup/terraform/README.md).
 
 ### **Prerequisites**
 

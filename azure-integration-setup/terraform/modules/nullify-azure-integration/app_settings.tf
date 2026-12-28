@@ -11,7 +11,7 @@ resource "azurerm_role_definition" "app_settings" {
   name              = "Nullify App Settings ${azuread_application.nullify_cloud_connector.client_id} ${uuidv5("url", each.key)}"
   scope             = each.key
   assignable_scopes = [each.key]
-  description       = "Read sensitive App Service and Function App settings, including deployment slots."
+  description       = "Read App Service and Function App settings, connection strings and publishing credentials, including deployment slots."
 
   permissions {
     actions = [

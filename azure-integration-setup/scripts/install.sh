@@ -143,7 +143,7 @@ for scope in "${SCOPES[@]}"; do
   if [[ "$ENABLE_APP_SETTINGS_READ" == true ]]; then
     settings_name="$(retry settings_role "$APP_ID" "$scope" install)"
     retry ensure_assignment "$settings_name" >/dev/null
-    echo "    Sensitive app settings on $scope"
+    echo "    App settings and publishing credentials on $scope"
   fi
 done
 

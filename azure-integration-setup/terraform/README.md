@@ -16,19 +16,25 @@ Connector, using Workload Identity Federation (WIF).
 
 ## Optional app settings access
 
-Leave this off unless you want the connector to read sensitive configuration,
-including secrets and connection strings, for App Service and Function Apps
-and their deployment slots. The grant covers every site at each Reader scope,
-including inherited subscriptions under a management group. Use individual
-subscriptions to limit access.
+Leave this off unless you want the connector to read sensitive configuration
+for App Service and Function Apps and their deployment slots. This includes
+app settings, connection strings and **publishing credentials**. The grant
+covers every site at each Reader scope, including inherited subscriptions
+under a management group. Use individual subscriptions to limit access.
 
 Set `enable_app_settings_read = true` in Terraform or export
 `NULLIFY_ENABLE_APP_SETTINGS_READ=true` before running the CLI installer.
 Both default to false. Each scope gets one custom role assigned to the
-connector service principal with only these actions
+connector service principal with only these actions:
 
 - `Microsoft.Web/sites/config/list/action`
 - `Microsoft.Web/sites/slots/config/list/action`
+
+Azure uses the same actions for app settings and publishing credentials, so
+the role cannot exclude the credentials. Anyone who holds them can deploy code
+to an app that has SCM or FTP basic authentication enabled. Before you enable
+this option, [disable SCM and FTP basic authentication](https://learn.microsoft.com/en-us/azure/app-service/configure-basic-auth-disable)
+on every app and slot in scope.
 
 The installer needs permission to create and delete role definitions as well
 as role assignments at each scope. No extra directory consent is required.
