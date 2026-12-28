@@ -1,7 +1,7 @@
 locals {
   reader_scopes = concat(
     azurerm_role_assignment.reader_management_group[*].scope,
-    [for reader in azurerm_role_assignment.reader_subscription : reader.scope]
+    [for reader in azurerm_role_assignment.reader_subscription : lower(reader.scope)]
   )
 }
 

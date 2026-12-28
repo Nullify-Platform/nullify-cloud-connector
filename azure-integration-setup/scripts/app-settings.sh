@@ -2,7 +2,7 @@
 
 settings_role() {
   local app_id=$1 scope=$2 mode=$3 checksum name description actions roles definition
-  checksum=$(printf '%s' "$scope" | cksum) || return
+  checksum=$(printf '%s' "$scope" | tr '[:upper:]' '[:lower:]' | cksum) || return
   name="Nullify App Settings $app_id ${checksum%% *}"
   description="Nullify CLI app settings for $app_id"
   actions='["Microsoft.Web/sites/config/list/action","Microsoft.Web/sites/slots/config/list/action"]'
@@ -17,7 +17,7 @@ settings_role() {
   jq -er --arg name "$name" --arg description "$description" --arg scope "$scope" --argjson actions "$actions" '
     select(length == 1) | .[0] |
     select(.roleName == $name and .roleType == "CustomRole" and .description == $description and
-           .assignableScopes == [$scope] and (.permissions | length) == 1 and
+           (.assignableScopes | map(ascii_downcase)) == [$scope | ascii_downcase] and (.permissions | length) == 1 and
            (.permissions[0] | (.actions | sort) == ($actions | sort) and
             ([.notActions[]?, .dataActions[]?, .notDataActions[]?] | length) == 0)) |
     .roleName

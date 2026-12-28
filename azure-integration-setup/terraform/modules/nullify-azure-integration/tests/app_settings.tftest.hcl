@@ -57,3 +57,19 @@ run "subscriptions" {
     error_message = "Each subscription needs its own assignment."
   }
 }
+
+run "mixed_case_subscription" {
+  command = plan
+  variables {
+    enable_app_settings_read = true
+    scope                    = "subscriptions"
+    subscription_ids         = ["ABCDEF12-1111-1111-1111-111111111111", "abcdef12-1111-1111-1111-111111111111"]
+  }
+  assert {
+    condition = (
+      keys(azurerm_role_definition.app_settings) == ["/subscriptions/abcdef12-1111-1111-1111-111111111111"] &&
+      keys(azurerm_role_assignment.app_settings) == ["/subscriptions/abcdef12-1111-1111-1111-111111111111"]
+    )
+    error_message = "Case variants of a subscription ID must share one settings role and assignment."
+  }
+}

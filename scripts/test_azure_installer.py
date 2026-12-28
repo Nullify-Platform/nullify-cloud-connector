@@ -122,12 +122,12 @@ if args[:3] == ["role", "assignment", "list"]:
     if "--assignee" in args:
         sys.exit("--assignee resolves the principal in Graph, which fails before a new service principal replicates")
     principal = re.fullmatch(r"\[\?principalId=='([^']*)'\]\.id", opt("--query")).group(1)
-    found = [r for r in state["roles"] if r["principal"] == principal and r["scope"] == opt("--scope") and r["role"] == opt("--role")]
+    found = [r for r in state["roles"] if r["principal"] == principal and r["scope"].lower() == opt("--scope").lower() and r["role"] == opt("--role")]
     save("\n".join(r["id"] for r in found))
 if args[:3] == ["role", "assignment", "create"]:
     if os.environ.get("REJECT_ROLE_CREATE"):
         sys.exit("role assignment rejected")
-    if any(r["principal"] == opt("--assignee-object-id") and r["scope"] == opt("--scope") and r["role"] == opt("--role") for r in state["roles"]):
+    if any(r["principal"] == opt("--assignee-object-id") and r["scope"].lower() == opt("--scope").lower() and r["role"] == opt("--role") for r in state["roles"]):
         sys.exit("RoleAssignmentExists")
     state["roles"].append({"id": "ra-%d" % len(state["roles"]), "principal": opt("--assignee-object-id"), "role": opt("--role"), "scope": opt("--scope"), "type": opt("--assignee-principal-type")})
     save()
@@ -219,6 +219,19 @@ class AzureInstaller(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual({}, self.state["definitions"])
         self.assertEqual(["external"], [r["id"] for r in self.state["roles"]])
+
+    def test_settings_role_ignores_subscription_id_case(self):
+        settings = install_settings(NULLIFY_ENABLE_APP_SETTINGS_READ="true", NULLIFY_SCOPE="subscriptions")
+        for subscription in (SUBSCRIPTION_A.upper(), SUBSCRIPTION_A):
+            settings["NULLIFY_SUBSCRIPTION_IDS"] = subscription
+            result = self.run_script("install.sh", settings)
+            self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, len(self.state["definitions"]))
+        self.assertEqual(2, len(self.state["roles"]))
+        result = self.run_script("uninstall.sh", settings)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual({}, self.state["definitions"])
+        self.assertEqual([], self.state["roles"])
 
     def test_settings_role_drift_blocks_reuse_and_removal(self):
         settings = install_settings(NULLIFY_ENABLE_APP_SETTINGS_READ="true")
