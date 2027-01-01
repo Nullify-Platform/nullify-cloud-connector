@@ -1,6 +1,6 @@
 # Nullify Azure Cloud Connector
 #
-# This module provisions read-only access to an Azure environment for the
+# This module provisions access to an Azure environment for the
 # Nullify Cloud Connector. The trust model is Workload Identity Federation
 # (WIF) with OIDC as the source. Nullify acts as an OpenID Connect identity
 # provider, minting a per-tenant RS256 JWT whose `sub` claim is
@@ -8,7 +8,8 @@
 # short-lived access token on the application this module creates, then that
 # token is used with the built-in Reader role to enumerate resources.
 
-# Access is read-only and can be revoked at any time by deleting
+# Access is read-only by default. enable_app_settings_read also exposes
+# publishing credentials. Access can be revoked at any time by deleting
 # the application, the federated credential, or the role
 # assignment (`terraform destroy` removes all three).
 
