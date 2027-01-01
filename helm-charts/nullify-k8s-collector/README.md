@@ -9,10 +9,15 @@ This Helm chart deploys a Kubernetes collector for the Nullify platform to gathe
 - **EKS:** the Nullify AWS integration deployed with its EKS integration enabled (see [AWS IAM Configuration](#aws-iam-configuration))
 - **GKE:** the cluster registered with Nullify (see [GKE](#gke-with-a-projected-kubernetes-token))
 - **AKS:** the cluster's OIDC issuer enabled and added to the Nullify Azure connector (see [AKS](#aks-with-a-projected-kubernetes-token))
-- Egress from the collector pod over HTTPS to `public.ecr.aws`, and to STS and S3 in the Nullify bucket's region
+- HTTPS access from cluster nodes to `images.nullify.ai` for image pulls
+- HTTPS access from the collector pod to STS and S3 in the Nullify bucket's region
 
 > **Image tag:** the default `collector.image.tag` is `k8s-collector-3.49.0`,
 > the same pin as the Terraform `k8s-resources` module.
+
+When upgrading from chart 0.9.0 or earlier, allow the new registry before
+upgrading. To keep the existing registry, set `collector.image.repository`
+to `public.ecr.aws/w4o2j2x4/integrations`. The image tag stays the same.
 
 ## Supported platforms
 
@@ -36,7 +41,7 @@ Job immediately. A successful Job confirms upload; check Nullify for the fresh
 inventory and audit to confirm ingestion. When you write the values yourself,
 set `collector.s3.sourcePrefix` to the upload prefix the panel shows.
 
-The examples use chart 0.9.0. Do not use chart 0.6.0 or image
+The examples use chart 0.10.0. Do not use chart 0.6.0 or image
 `k8s-collector-4.0.0`: that image is not published.
 
 The chart does not create its namespace. Let Helm create it:
@@ -45,7 +50,7 @@ The chart does not create its namespace. Let Helm create it:
 helm repo add nullify https://nullify-platform.github.io/nullify-cloud-connector/
 helm repo update
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.9.0 --namespace nullify --create-namespace \
+  --version 0.10.0 --namespace nullify --create-namespace \
   -f values-production.yaml
 ```
 
@@ -70,7 +75,7 @@ The chart refuses to render when a required value is missing or still a placehol
 | `serviceAccount.annotations` | Annotations for the service account. The chart renders only the annotation that matches `cloudProvider`. | `eks.amazonaws.com/role-arn: ""` |
 | `serviceAccount.name` | Name of the service account | `nullify-k8s-collector-sa` |
 | `serviceAccount.namespace` | Namespace of every namespaced object; `""` means the release namespace. Must already exist. | `nullify` |
-| `collector.image.repository` | Image repository | `public.ecr.aws/w4o2j2x4/integrations` |
+| `collector.image.repository` | Image repository | `images.nullify.ai/integrations` |
 | `collector.image.tag` | Image tag | `k8s-collector-3.49.0` |
 | `collector.image.pullPolicy` | Pull policy | `IfNotPresent` |
 | `collector.schedule` | CronJob schedule | `0 0 * * *` (daily at midnight) |
@@ -195,7 +200,7 @@ Then install:
 
 ```bash
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.9.0 --namespace nullify --create-namespace -f values-gke.yaml
+  --version 0.10.0 --namespace nullify --create-namespace -f values-gke.yaml
 ```
 
 ### AKS with a projected Kubernetes token
@@ -243,7 +248,7 @@ Then install:
 
 ```bash
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.9.0 --namespace nullify --create-namespace -f values-aks.yaml
+  --version 0.10.0 --namespace nullify --create-namespace -f values-aks.yaml
 ```
 
 ### Other Kubernetes Clusters
@@ -361,7 +366,7 @@ Review the file, then add it after your existing collector values:
 
 ```bash
 helm upgrade --install nullify-k8s-collector nullify/nullify-k8s-collector \
-  --version 0.9.0 --namespace nullify --create-namespace \
+  --version 0.10.0 --namespace nullify --create-namespace \
   -f values-production.yaml -f discovered-rbac.json
 ```
 

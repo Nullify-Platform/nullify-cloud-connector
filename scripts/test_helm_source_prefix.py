@@ -31,7 +31,14 @@ class HelmSourcePrefix(unittest.TestCase):
                     result = self.render(prefix, fixture)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertRegex(result.stdout, r'name: NULLIFY_S3_SOURCE_PREFIX\s+value: "' + re.escape(prefix) + '"')
-                    self.assertIn("k8s-collector-3.49.0", result.stdout)
+                    self.assertIn('image: "images.nullify.ai/integrations:k8s-collector-3.49.0"', result.stdout)
+
+    def test_explicit_collector_repository_survives_upgrade(self):
+        result = self.render("k8s-collector-scoped/GitHub-1/", overrides=(
+            "--set-string", "collector.image.repository=public.ecr.aws/w4o2j2x4/integrations",
+        ))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('image: "public.ecr.aws/w4o2j2x4/integrations:k8s-collector-3.49.0"', result.stdout)
 
     def test_cutover_overrides_the_previous_release_image(self):
         prefix = "k8s-collector-scoped/GitHub-1/"
