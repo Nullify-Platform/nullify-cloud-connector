@@ -1,7 +1,9 @@
 # Nullify Azure Cloud Connector — Terraform
 
-Provisions read-only access to your Azure environment for the Nullify Cloud
-Connector, using Workload Identity Federation (WIF).
+Provisions access to your Azure environment for the Nullify Cloud Connector,
+using Workload Identity Federation (WIF). Access is read-only by default. The
+[app settings option](#optional-app-settings-access) also exposes publishing
+credentials.
 
 ## What this provisions
 
@@ -27,7 +29,43 @@ subscriptions. Choose individual subscriptions to limit access.
 Registries using [ABAC repository permissions](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-rbac-built-in-roles-overview)
 do not honor `AcrPull`. This option adds no ABAC roles. To remove the
 Terraform-managed grants, set the option to `false` and apply again.
-Reader and Microsoft Graph permissions remain unchanged.
+This Terraform-only option leaves Reader, app settings and Microsoft Graph
+permissions unchanged.
+
+## Optional app settings access
+
+Leave this off unless you want the connector to read sensitive configuration
+for App Service and Function Apps and their deployment slots. This includes
+app settings, connection strings and **publishing credentials**. The grant
+covers every site at each Reader scope, including inherited subscriptions
+under a management group. Use individual subscriptions to limit access.
+
+Set `enable_app_settings_read = true` in Terraform or export
+`NULLIFY_ENABLE_APP_SETTINGS_READ=true` before running the CLI installer.
+Both default to false. Each scope gets one custom role assigned to the
+connector service principal with only these actions:
+
+- `Microsoft.Web/sites/config/list/action`
+- `Microsoft.Web/sites/slots/config/list/action`
+
+Azure uses the same actions for app settings and publishing credentials, so
+the role cannot exclude the credentials. Anyone who holds them can deploy code
+to an app that has SCM or FTP basic authentication enabled. Before you enable
+this option, [disable SCM and FTP basic authentication](https://learn.microsoft.com/en-us/azure/app-service/configure-basic-auth-disable)
+on every app and slot in scope.
+
+The installer needs permission to create and delete role definitions as well
+as role assignments at each scope. No extra directory consent is required.
+Keep `app-settings.sh` beside the CLI scripts. The installer checks the
+role description, scope and permissions before reuse or removal. If a role
+has changed, review it manually before retrying. Do not share these roles
+with other principals. Azure can reject deletion while assignments remain.
+
+To revoke the grant in Terraform, set the option to false and apply.
+For the CLI, remove the connector's **Nullify App Settings** assignments
+and unused definitions at every original scope, or uninstall and reinstall
+without the option. Disabling the option on a CLI rerun leaves existing
+access in place.
 
 ## Optional: Entra directory read
 
@@ -149,7 +187,8 @@ confirmation before any deletion. These checks do not prove the application
 was created by this script: Terraform uses the same credential name. For an
 application managed by Terraform, use `terraform destroy` instead.
 
-Uninstall removes Reader assignments only at the supplied scopes, then deletes
+Uninstall removes Reader assignments and connector app settings grants and
+definitions at the supplied scopes, then deletes
 the application, service principal, federated credential and Graph grants. It
 does not discover Reader assignments elsewhere in the tenant. Include every
 previously granted subscription; remove any old management-group assignment

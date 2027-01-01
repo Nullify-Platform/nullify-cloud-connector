@@ -1,7 +1,9 @@
 mock_provider "azurerm" {}
 mock_provider "azuread" {
+  mock_resource "azuread_application" {
+    defaults = { id = "/applications/00000000-0000-0000-0000-000000000001", client_id = "00000000-0000-0000-0000-000000000001" }
+  }
   mock_resource "azuread_service_principal" {
-    override_during = plan
     defaults = {
       object_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
     }
@@ -53,7 +55,7 @@ run "directory_only" {
 }
 
 run "management_group" {
-  command = plan
+  command = apply
   variables {
     enable_acr_image_inventory = true
   }
@@ -64,6 +66,7 @@ run "management_group" {
         grant.role_definition_name == "AcrPull" &&
         grant.principal_id == azuread_service_principal.nullify_cloud_connector.object_id
       ]) &&
+      length(azurerm_role_assignment.app_settings) == 0 &&
       length(azuread_app_role_assignment.directory_read_all) == 0 &&
     length(azuread_app_role_assignment.policy_read_all) == 0)
     error_message = "Grant only AcrPull at the management group alongside Reader."
@@ -71,7 +74,7 @@ run "management_group" {
 }
 
 run "subscriptions" {
-  command = plan
+  command = apply
   variables {
     scope                      = "subscriptions"
     enable_acr_image_inventory = true

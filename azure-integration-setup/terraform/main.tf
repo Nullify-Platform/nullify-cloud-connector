@@ -9,5 +9,6 @@ module "nullify_azure_integration" {
   nullify_tenant_id          = var.nullify_tenant_id
   application_name           = var.application_name
   enable_directory_read      = var.enable_directory_read
+  enable_app_settings_read   = var.enable_app_settings_read
   enable_acr_image_inventory = var.enable_acr_image_inventory
 }

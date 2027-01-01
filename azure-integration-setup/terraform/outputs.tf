@@ -13,6 +13,14 @@ output "federated_credential_subject" {
   value       = module.nullify_azure_integration.federated_credential_subject
 }
 
+locals {
+  access_summary = var.enable_app_settings_read ? join("\n", [
+    "Access uses the built-in Reader role with no client secret. It also includes",
+    "App Service and Function App settings, connection strings and publishing",
+    "credentials, which can deploy code where SCM or FTP basic authentication is enabled.",
+  ]) : "Access is read-only (built-in Reader role) with no client secret."
+}
+
 output "next_steps" {
   description = "What to do after a successful terraform apply."
   value       = <<-EOT
@@ -27,7 +35,7 @@ output "next_steps" {
       5. In Subscriptions, select Add subscription. Enter and enable at least one subscription covered by the Terraform grant, including for management-group scope.
       6. Select "Save changes", then "Validate".
 
-    Access is read-only (built-in Reader role) with no client secret. To revoke
-    at any time, run `terraform destroy` from this directory.
+    ${local.access_summary}
+    To revoke at any time, run `terraform destroy` from this directory.
   EOT
 }
