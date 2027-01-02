@@ -50,13 +50,20 @@ variable "application_name" {
 }
 
 variable "enable_directory_read" {
-  description = "When true, grants the connector Microsoft Graph Directory.Read.All + Policy.Read.All so Nullify can read the Entra directory and conditional access policies. Default false (ARM Reader only)"
+  description = "When true, grants the connector Microsoft Graph Directory.Read.All + Policy.Read.All so Nullify can read the Entra directory and conditional access policies. Default false."
   type        = bool
   default     = false
 }
 
 variable "enable_app_settings_read" {
   description = "Allow reads of App Service and Function App settings, connection strings and publishing credentials, including deployment slots, at each Reader scope. Publishing credentials can deploy code where SCM or FTP basic authentication is enabled; disable both before you enable this."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "enable_acr_image_inventory" {
+  description = "Grant AcrPull at each Reader scope to list Azure Container Registry repositories and manifests. This also permits pulling images."
   type        = bool
   default     = false
   nullable    = false

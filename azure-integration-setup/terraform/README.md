@@ -16,6 +16,22 @@ credentials.
   (recommended — inherited by every subscription underneath) or on a list of
   specific subscriptions.
 
+## Optional ACR image inventory access
+
+Terraform leaves registry data access disabled by default. Set
+`enable_acr_image_inventory = true` in your Terraform variables to grant
+`AcrPull` to the connector service principal at each Reader scope. This lets
+the connector list repositories and manifests **and pull image contents**.
+The grant covers all registries in the selected subscriptions, including
+future registries. A management group grant also applies to all descendant
+subscriptions. Choose individual subscriptions to limit access.
+
+Registries using [ABAC repository permissions](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-rbac-built-in-roles-overview)
+do not honor `AcrPull`. This option adds no ABAC roles. To remove the
+Terraform-managed grants, set the option to `false` and apply again.
+This Terraform-only option leaves Reader, app settings and Microsoft Graph
+permissions unchanged.
+
 ## Optional app settings access
 
 Leave this off unless you want the connector to read sensitive configuration
